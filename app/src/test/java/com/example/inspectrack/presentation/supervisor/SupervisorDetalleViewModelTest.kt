@@ -13,9 +13,11 @@ import com.example.inspectrack.domain.repository.AuthRepository
 import com.example.inspectrack.domain.repository.ConectividadRepository
 import com.example.inspectrack.domain.repository.ResultadoRepository
 import com.example.inspectrack.domain.repository.TrabajoRepository
+import com.example.inspectrack.domain.usecase.AnularTrabajoUseCase
 import com.example.inspectrack.domain.usecase.CambiarDibujanteUseCase
 import com.example.inspectrack.domain.usecase.CancelarDerivacionUseCase
 import com.example.inspectrack.domain.usecase.DerivarADibujoUseCase
+import com.example.inspectrack.domain.usecase.ReasignarTrabajoUseCase
 import com.example.inspectrack.domain.usecase.VerHistorialUseCase
 import com.example.inspectrack.presentation.ErrorTipo
 import com.example.inspectrack.presentation.UiState
@@ -58,6 +60,9 @@ class SupervisorDetalleViewModelTest {
         override suspend fun guardar(trabajo: Trabajo) {
             trabajos.value = trabajos.value + (trabajo.id to trabajo)
         }
+        override suspend fun eliminar(trabajoId: String) {
+            trabajos.value = trabajos.value - trabajoId
+        }
     }
 
     private class Resultados(vararg iniciales: Resultado) : ResultadoRepository {
@@ -70,7 +75,7 @@ class SupervisorDetalleViewModelTest {
 
     private class Auth : AuthRepository {
         override val usuarioActual: Flow<Usuario?> = flowOf(supervisor)
-        override fun observarInspectores(): Flow<List<Usuario>> = flowOf(listOf(inspector))
+        override fun observarInspectores(): Flow<List<Usuario>> = flowOf(listOf(inspector, inspector2))
         override fun observarDibujantes(zona: Zona): Flow<List<Usuario>> = flowOf(listOf(dibujanteA, dibujanteB))
         override suspend fun iniciarSesion(email: String, clave: String): Result<Usuario> =
             Result.failure(UnsupportedOperationException())
@@ -106,7 +111,9 @@ class SupervisorDetalleViewModelTest {
         conectividadRepository = conectividad,
         derivarADibujoUseCase = DerivarADibujoUseCase(trabajos, resultados),
         cambiarDibujanteUseCase = CambiarDibujanteUseCase(trabajos),
-        cancelarDerivacionUseCase = CancelarDerivacionUseCase(trabajos)
+        cancelarDerivacionUseCase = CancelarDerivacionUseCase(trabajos),
+        reasignarTrabajoUseCase = ReasignarTrabajoUseCase(trabajos),
+        anularTrabajoUseCase = AnularTrabajoUseCase(trabajos)
     )
 
     private fun SupervisorDetalleViewModel.datos(): DetalleSupervisor {
@@ -233,9 +240,63 @@ class SupervisorDetalleViewModelTest {
         assertEquals("t1", vm.datos().trabajo.id)
     }
 
+    @Test
+    fun reasignar_pendiente_cambiaElInspectorYAvisa() {
+        val vm = crearViewModel(TrabajosEnVivo(trabajo("t1", EstadoTrabajo.PENDIENTE)))
+        assertEquals(listOf(inspector, inspector2), vm.listaInspectores.value)
+
+        vm.reasignar(inspector2)
+
+        val datos = vm.datos()
+        assertEquals("insp2", datos.trabajo.inspectorId)
+        assertEquals("Laura Gómez", datos.inspectorNombre)
+        assertEquals("Trabajo reasignado a Laura Gómez.", vm.mensaje.value)
+    }
+
+    @Test
+    fun reasignar_completado_muestraElErrorYNoCambia() {
+        val vm = crearViewModel(
+            TrabajosEnVivo(trabajo("t1", EstadoTrabajo.COMPLETADO)),
+            Resultados(resultado("t1", Veredicto.APROBADO))
+        )
+
+        vm.reasignar(inspector2)
+
+        assertEquals("insp1", vm.datos().trabajo.inspectorId)
+        assertEquals("Solo se pueden reasignar trabajos pendientes.", vm.mensaje.value)
+    }
+
+    @Test
+    fun anular_pendiente_borraElTrabajoYMarcaAnulado() {
+        val trabajos = TrabajosEnVivo(trabajo("t1", EstadoTrabajo.PENDIENTE))
+        val vm = crearViewModel(trabajos)
+
+        vm.anular()
+
+        assertTrue(vm.anulado.value)
+        assertNull(trabajos.trabajos.value["t1"])
+        assertNull(vm.mensaje.value)
+    }
+
+    @Test
+    fun anular_completado_noBorraYMuestraElError() {
+        val trabajos = TrabajosEnVivo(trabajo("t1", EstadoTrabajo.COMPLETADO))
+        val vm = crearViewModel(trabajos, Resultados(resultado("t1", Veredicto.APROBADO)))
+
+        vm.anular()
+
+        assertTrue(!vm.anulado.value)
+        assertNotNull(trabajos.trabajos.value["t1"])
+        assertEquals(
+            "Solo se pueden anular trabajos pendientes. Este ya fue inspeccionado.",
+            vm.mensaje.value
+        )
+    }
+
     private companion object {
         val supervisor = Usuario(id = "sup1", nombre = "Sup", rol = Rol.SUPERVISOR, zona = Zona.CAPITAL)
         val inspector = Usuario(id = "insp1", nombre = "Juan Pérez", rol = Rol.INSPECTOR, zona = Zona.CAPITAL)
+        val inspector2 = Usuario(id = "insp2", nombre = "Laura Gómez", rol = Rol.INSPECTOR, zona = Zona.CAPITAL)
         val dibujanteA = Usuario(id = "dibA", nombre = "Ana Gómez", rol = Rol.DIBUJANTE, zona = Zona.CAPITAL)
         val dibujanteB = Usuario(id = "dibB", nombre = "Beto Díaz", rol = Rol.DIBUJANTE, zona = Zona.CAPITAL)
 

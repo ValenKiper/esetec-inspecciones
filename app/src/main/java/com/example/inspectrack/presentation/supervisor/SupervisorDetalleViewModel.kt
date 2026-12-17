@@ -9,9 +9,11 @@ import com.example.inspectrack.domain.repository.AuthRepository
 import com.example.inspectrack.domain.repository.ConectividadRepository
 import com.example.inspectrack.domain.repository.ResultadoRepository
 import com.example.inspectrack.domain.repository.TrabajoRepository
+import com.example.inspectrack.domain.usecase.AnularTrabajoUseCase
 import com.example.inspectrack.domain.usecase.CambiarDibujanteUseCase
 import com.example.inspectrack.domain.usecase.CancelarDerivacionUseCase
 import com.example.inspectrack.domain.usecase.DerivarADibujoUseCase
+import com.example.inspectrack.domain.usecase.ReasignarTrabajoUseCase
 import com.example.inspectrack.domain.usecase.VerHistorialUseCase
 import com.example.inspectrack.presentation.ErrorTipo
 import com.example.inspectrack.presentation.UiState
@@ -65,7 +67,9 @@ class SupervisorDetalleViewModel(
     private val conectividadRepository: ConectividadRepository,
     private val derivarADibujoUseCase: DerivarADibujoUseCase,
     private val cambiarDibujanteUseCase: CambiarDibujanteUseCase,
-    private val cancelarDerivacionUseCase: CancelarDerivacionUseCase
+    private val cancelarDerivacionUseCase: CancelarDerivacionUseCase,
+    private val reasignarTrabajoUseCase: ReasignarTrabajoUseCase,
+    private val anularTrabajoUseCase: AnularTrabajoUseCase
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow<UiState<DetalleSupervisor>>(UiState.Loading)
@@ -78,7 +82,15 @@ class SupervisorDetalleViewModel(
     private val _listaDibujantes = MutableStateFlow<List<Usuario>>(emptyList())
     val listaDibujantes: StateFlow<List<Usuario>> = _listaDibujantes.asStateFlow()
 
-    /** Error de la última acción de dibujo (se muestra una vez y se limpia). */
+    /** Inspectores, para reasignar un trabajo pendiente. */
+    private val _listaInspectores = MutableStateFlow<List<Usuario>>(emptyList())
+    val listaInspectores: StateFlow<List<Usuario>> = _listaInspectores.asStateFlow()
+
+    /** true cuando el trabajo se anuló: la pantalla vuelve al Panel. */
+    private val _anulado = MutableStateFlow(false)
+    val anulado: StateFlow<Boolean> = _anulado.asStateFlow()
+
+    /** Aviso o error de la última acción (se muestra una vez y se limpia). */
     private val _mensaje = MutableStateFlow<String?>(null)
     val mensaje: StateFlow<String?> = _mensaje.asStateFlow()
 
@@ -101,6 +113,11 @@ class SupervisorDetalleViewModel(
             .flatMapLatest { zona -> if (zona == null) flowOf(emptyList()) else authRepository.observarDibujantes(zona) }
             .catch { emit(emptyList()) }
             .onEach { _listaDibujantes.value = it }
+            .launchIn(viewModelScope)
+
+        authRepository.observarInspectores()
+            .catch { emit(emptyList()) }
+            .onEach { _listaInspectores.value = it }
             .launchIn(viewModelScope)
     }
 
@@ -182,6 +199,26 @@ class SupervisorDetalleViewModel(
         viewModelScope.launch {
             cancelarDerivacionUseCase(trabajoId)
                 .onFailure { _mensaje.value = it.message ?: "No se pudo cancelar la derivación." }
+        }
+    }
+
+    fun reasignar(inspector: Usuario) {
+        viewModelScope.launch {
+            reasignarTrabajoUseCase(trabajoId, inspector)
+                .onSuccess { _mensaje.value = "Trabajo reasignado a ${inspector.nombre}." }
+                .onFailure { _mensaje.value = it.message ?: "No se pudo reasignar el trabajo." }
+        }
+    }
+
+    fun anular() {
+        viewModelScope.launch {
+            anularTrabajoUseCase(trabajoId)
+                .onSuccess {
+                    // Deja de escuchar el trabajo: borrado, mostraría "No se encontró el trabajo".
+                    cargaJob?.cancel()
+                    _anulado.value = true
+                }
+                .onFailure { _mensaje.value = it.message ?: "No se pudo anular el trabajo." }
         }
     }
 

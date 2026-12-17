@@ -35,6 +35,10 @@ class FakeTrabajoRepository : TrabajoRepository {
         return trabajosFlow.value.find { it.nroPit == nroPit }
     }
 
+    override suspend fun eliminar(trabajoId: String) {
+        trabajosFlow.update { lista -> lista.filterNot { it.id == trabajoId } }
+    }
+
     override suspend fun guardar(trabajo: Trabajo) {
         trabajosFlow.update { lista ->
             val index = lista.indexOfFirst { it.id == trabajo.id }

@@ -48,6 +48,13 @@ fun pitFinal(leido: SegenLeido, campos: CamposManuales): String? =
 fun direccionFinal(leido: SegenLeido, campos: CamposManuales): String? =
     leido.direccion?.takeIf { it.isNotBlank() } ?: campos.direccion.trim().takeIf { it.isNotBlank() }
 
+/**
+ * Id del trabajo que se crea con este SEGEN: sale del PIT, así un mismo PIT no puede quedar dos veces.
+ * Si el PIT se escribió a mano, de ese.
+ */
+fun idTrabajo(leido: SegenLeido, nroPit: String): String =
+    if (leido.nroPit.isNullOrBlank()) "segen_$nroPit" else leido.id ?: "segen_$nroPit"
+
 class ImportarViewModel(
     private val importarSegenUseCase: ImportarSegenUseCase,
     private val asignarTrabajoUseCase: AsignarTrabajoUseCase,
@@ -80,6 +87,13 @@ class ImportarViewModel(
     /** Mientras se ubica la dirección escrita a mano y se guarda el trabajo. */
     private val _asignando = MutableStateFlow(false)
     val asignando: StateFlow<Boolean> = _asignando.asStateFlow()
+
+    /**
+     * Trabajo que ya existe con el mismo PIT. Mientras no sea null no se puede asignar: si no, se
+     * pisaría el trabajo existente (volvería a Pendiente aunque ya esté inspeccionado o en dibujo).
+     */
+    private val _trabajoExistente = MutableStateFlow<Trabajo?>(null)
+    val trabajoExistente: StateFlow<Trabajo?> = _trabajoExistente.asStateFlow()
 
     /** true = el último trabajo se asignó sin conexión: Firestore lo envía cuando vuelva. */
     private val _asignadoSinConexion = MutableStateFlow(false)
@@ -115,8 +129,12 @@ class ImportarViewModel(
                     _step.value = PasoImportacion.ERROR_ARCHIVO_INVALIDO
                     return@launch
                 }
-                _segenLeido.value = importarSegenUseCase(bytes)
+                val leido = importarSegenUseCase(bytes)
+                _segenLeido.value = leido
                 _camposManuales.value = CamposManuales()
+                // Si el SEGEN trae el PIT, se avisa ya si está repetido (antes de elegir inspector).
+                _trabajoExistente.value = leido.nroPit?.takeIf { it.isNotBlank() }
+                    ?.let { trabajoRepository.obtener(idTrabajo(leido, it)) }
                 _step.value = PasoImportacion.REVISAR_DATOS
             } catch (e: CancellationException) {
                 throw e
@@ -133,7 +151,11 @@ class ImportarViewModel(
 
     fun actualizarCampoManual(campo: CampoManual, valor: String) {
         _camposManuales.value = when (campo) {
-            CampoManual.PIT -> _camposManuales.value.copy(pit = valor)
+            CampoManual.PIT -> {
+                // Cambió el PIT escrito a mano: el aviso de repetido era del anterior.
+                _trabajoExistente.value = null
+                _camposManuales.value.copy(pit = valor)
+            }
             CampoManual.DIRECCION -> _camposManuales.value.copy(direccion = valor)
             CampoManual.TELEFONO -> _camposManuales.value.copy(telefono = valor)
         }
@@ -144,7 +166,7 @@ class ImportarViewModel(
      * PIT y dirección son obligatorios (si faltan no se asigna) y lo demás que no se leyó queda vacío.
      */
     fun asignarTrabajo() {
-        if (_asignando.value) return
+        if (_asignando.value || _trabajoExistente.value != null) return
         val leido = _segenLeido.value ?: return
         val inspectorId = _inspectorSeleccionado.value ?: return
         val campos = _camposManuales.value
@@ -160,6 +182,15 @@ class ImportarViewModel(
         viewModelScope.launch {
             _asignando.value = true
             try {
+                // Se vuelve a revisar al asignar: el PIT pudo escribirse a mano, o importarse desde
+                // otro celular mientras tanto.
+                val id = idTrabajo(leido, nroPit)
+                val existente = trabajoRepository.obtener(id)
+                if (existente != null) {
+                    _trabajoExistente.value = existente
+                    return@launch
+                }
+
                 // Si la dirección se escribió a mano, se ubica ahora para que aparezca en el mapa.
                 val ubicado = if (leido.direccion.isNullOrBlank()) {
                     importarSegenUseCase.ubicar(leido.copy(direccion = direccion))
@@ -169,7 +200,7 @@ class ImportarViewModel(
 
                 val trabajo = Trabajo(
                     // Mismo criterio que el lector: el id sale del PIT (si el PIT se escribió a mano, de ese).
-                    id = if (leido.nroPit.isNullOrBlank()) "segen_$nroPit" else leido.id ?: "segen_$nroPit",
+                    id = id,
                     nroPit = nroPit,
                     pitOrigen = leido.pitOrigen,
                     // Lo que no se leyó queda vacío (igual que un trabajo de Firestore sin ese dato).
@@ -205,6 +236,7 @@ class ImportarViewModel(
         _segenLeido.value = null
         _trabajoAsignado.value = null
         _asignadoSinConexion.value = false
+        _trabajoExistente.value = null
         _camposManuales.value = CamposManuales()
         _step.value = PasoImportacion.SELECCIONAR_ARCHIVO
     }

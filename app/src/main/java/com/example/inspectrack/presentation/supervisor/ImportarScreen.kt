@@ -74,6 +74,9 @@ import com.example.inspectrack.presentation.theme.StatusEnPlazoContainer
 import com.example.inspectrack.presentation.theme.StatusEnPlazoGreen
 import com.example.inspectrack.presentation.theme.StatusVenceProntoAmber
 import com.example.inspectrack.presentation.theme.StatusVenceProntoContainer
+import com.example.inspectrack.presentation.theme.OnStatusVencidoContainer
+import com.example.inspectrack.presentation.theme.StatusVencidoContainer
+import com.example.inspectrack.presentation.theme.StatusVencidoRed
 import java.time.Instant
 
 /** .docx de ejemplo en src/main/assets que usa el botón "Usar SEGEN de ejemplo" (solo debug). */
@@ -95,6 +98,7 @@ fun ImportarScreen(
     val camposManuales by viewModel.camposManuales.collectAsState()
     val asignando by viewModel.asignando.collectAsState()
     val asignadoSinConexion by viewModel.asignadoSinConexion.collectAsState()
+    val trabajoExistente by viewModel.trabajoExistente.collectAsState()
 
     val context = LocalContext.current
     val docxLauncher = rememberLauncherForActivityResult(
@@ -120,6 +124,7 @@ fun ImportarScreen(
         onCampoManualChange = viewModel::actualizarCampoManual,
         asignando = asignando,
         asignadoSinConexion = asignadoSinConexion,
+        trabajoExistente = trabajoExistente,
         onElegirArchivo = { docxLauncher.launch(arrayOf("application/vnd.openxmlformats-officedocument.wordprocessingml.document", "*/*")) },
         onUsarSegenEjemplo = if (BuildConfig.DEBUG) {
             {
@@ -159,7 +164,9 @@ fun ImportarContent(
     onCampoManualChange: (CampoManual, String) -> Unit = { _, _ -> },
     asignando: Boolean = false,
     /** true = se asignó sin conexión: queda encolado hasta que vuelva. */
-    asignadoSinConexion: Boolean = false
+    asignadoSinConexion: Boolean = false,
+    /** Trabajo que ya existe con el mismo PIT: no se deja asignar para no pisarlo. */
+    trabajoExistente: Trabajo? = null
 ) {
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -222,8 +229,10 @@ fun ImportarContent(
                                 camposManuales = camposManuales,
                                 onCampoManualChange = onCampoManualChange,
                                 asignando = asignando,
+                                trabajoExistente = trabajoExistente,
                                 onSeleccionarInspector = onSeleccionarInspector,
-                                onAsignarTrabajo = onAsignarTrabajo
+                                onAsignarTrabajo = onAsignarTrabajo,
+                                onImportarOtro = onImportarOtro
                             )
                         }
                     }
@@ -354,8 +363,10 @@ private fun RevisarDatosPaso(
     camposManuales: CamposManuales,
     onCampoManualChange: (CampoManual, String) -> Unit,
     asignando: Boolean,
+    trabajoExistente: Trabajo?,
     onSeleccionarInspector: (String) -> Unit,
-    onAsignarTrabajo: () -> Unit
+    onAsignarTrabajo: () -> Unit,
+    onImportarOtro: () -> Unit
 ) {
     val totalCampos = 10
     val camposFaltantesCount = segenLeido.camposNoLeidos.size
@@ -379,6 +390,16 @@ private fun RevisarDatosPaso(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            if (trabajoExistente != null) {
+                AvisoPitRepetido(
+                    trabajo = trabajoExistente,
+                    inspectorNombre = trabajoExistente.inspectorId?.let { id ->
+                        listaInspectores.find { it.first == id }?.second
+                    },
+                    onImportarOtro = onImportarOtro
+                )
+            }
+
             Text(
                 text = "$camposLeidosCount de $totalCampos campos leídos",
                 style = MaterialTheme.typography.headlineMedium,
@@ -490,7 +511,13 @@ private fun RevisarDatosPaso(
                 }
             }
 
-            if (faltanObligatorios) {
+            if (trabajoExistente != null) {
+                Text(
+                    text = "Este PIT ya está cargado: no se puede asignar de nuevo.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            } else if (faltanObligatorios) {
                 Text(
                     text = "Completá el PIT y la dirección para poder asignar el trabajo.",
                     style = MaterialTheme.typography.bodySmall,
@@ -500,7 +527,8 @@ private fun RevisarDatosPaso(
 
             PrimaryBottomButton(
                 texto = if (asignando) "Asignando…" else "Asignar trabajo",
-                enabled = inspectorSeleccionado != null && !faltanObligatorios && !asignando,
+                enabled = inspectorSeleccionado != null && !faltanObligatorios && !asignando &&
+                    trabajoExistente == null,
                 onClick = onAsignarTrabajo
             )
         }
@@ -579,6 +607,65 @@ private fun CampoACompletar(
 }
 
 /** Resultado de geocodificar la dirección del SEGEN. Si no se ubicó, se puede asignar igual. */
+/**
+ * El PIT ya existe: se muestra en qué estado está y no se deja asignar, para no pisar un trabajo
+ * que quizás ya se inspeccionó o se derivó a dibujo.
+ */
+@Composable
+private fun AvisoPitRepetido(
+    trabajo: Trabajo,
+    inspectorNombre: String?,
+    onImportarOtro: () -> Unit
+) {
+    val estado = when (trabajo.estado) {
+        EstadoTrabajo.PENDIENTE -> "pendiente"
+        EstadoTrabajo.COMPLETADO -> "completado"
+        EstadoTrabajo.EN_DIBUJO -> "en dibujo"
+        EstadoTrabajo.DIBUJO_ENTREGADO -> "con el dibujo entregado"
+    }
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = StatusVencidoContainer)
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Default.Warning,
+                    contentDescription = null,
+                    tint = StatusVencidoRed,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Este PIT ya fue importado",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = StatusVencidoRed
+                )
+            }
+            Text(
+                text = "El PIT ${trabajo.nroPit} (${trabajo.direccion}) está $estado" +
+                    (inspectorNombre?.let { ", asignado a $it" } ?: "") +
+                    ". Si hay que pasarlo a otro inspector, hacelo desde su detalle en el Panel.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = OnStatusVencidoContainer
+            )
+            OutlinedButton(
+                onClick = onImportarOtro,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
+            ) {
+                Text("Importar otro SEGEN")
+            }
+        }
+    }
+}
+
 @Composable
 private fun EstadoUbicacionRow(ubicada: Boolean) {
     Row(

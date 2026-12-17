@@ -198,6 +198,15 @@ class FirestoreTrabajoRepository(
             }
     }
 
+    override suspend fun eliminar(trabajoId: String) {
+        // Sin await(): funciona sin conexión (queda encolado). Las reglas solo se lo permiten al supervisor.
+        coleccion.document(trabajoId)
+            .delete()
+            .addOnFailureListener { e ->
+                Log.e(Firestore.TAG, "El servidor rechazó eliminar el trabajo $trabajoId", e)
+            }
+    }
+
     private fun observarConsulta(consulta: Query): Flow<List<Trabajo>> = callbackFlow {
         val registro = consulta.addSnapshotListener { snapshot, error ->
             if (error != null) {

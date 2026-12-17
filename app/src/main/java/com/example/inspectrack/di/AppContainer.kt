@@ -25,6 +25,7 @@ import com.example.inspectrack.domain.repository.FotoRepository
 import com.example.inspectrack.domain.repository.ResultadoRepository
 import com.example.inspectrack.domain.repository.TrabajoRepository
 import com.example.inspectrack.domain.segen.SegenReader
+import com.example.inspectrack.domain.usecase.AnularTrabajoUseCase
 import com.example.inspectrack.domain.usecase.AsignarTrabajoUseCase
 import com.example.inspectrack.domain.usecase.CambiarDibujanteUseCase
 import com.example.inspectrack.domain.usecase.CancelarDerivacionUseCase
@@ -35,6 +36,7 @@ import com.example.inspectrack.domain.usecase.ImportarSegenUseCase
 import com.example.inspectrack.domain.usecase.ContarInspeccionesSinEnviarUseCase
 import com.example.inspectrack.domain.usecase.ObtenerTrabajosCompletadosUseCase
 import com.example.inspectrack.domain.usecase.ObtenerTrabajosPriorizadosUseCase
+import com.example.inspectrack.domain.usecase.ReasignarTrabajoUseCase
 import com.example.inspectrack.domain.usecase.RegistrarResultadoUseCase
 import com.example.inspectrack.domain.usecase.VerHistorialUseCase
 import com.google.firebase.auth.FirebaseAuth
@@ -158,6 +160,14 @@ class AppContainer(
 
     val asignarTrabajoUseCase: AsignarTrabajoUseCase by lazy {
         AsignarTrabajoUseCase(trabajoRepository)
+    }
+
+    val reasignarTrabajoUseCase: ReasignarTrabajoUseCase by lazy {
+        ReasignarTrabajoUseCase(trabajoRepository, asignarTrabajoUseCase)
+    }
+
+    val anularTrabajoUseCase: AnularTrabajoUseCase by lazy {
+        AnularTrabajoUseCase(trabajoRepository)
     }
 
     val derivarADibujoUseCase: DerivarADibujoUseCase by lazy {

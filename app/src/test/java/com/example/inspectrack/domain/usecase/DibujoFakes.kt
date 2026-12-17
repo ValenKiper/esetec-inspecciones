@@ -27,6 +27,9 @@ internal class TrabajosEnMemoria(vararg iniciales: Trabajo) : TrabajoRepository 
     override suspend fun guardar(trabajo: Trabajo) {
         trabajos.value = trabajos.value + (trabajo.id to trabajo)
     }
+    override suspend fun eliminar(trabajoId: String) {
+        trabajos.value = trabajos.value - trabajoId
+    }
 }
 
 internal class ResultadosEnMemoria(vararg iniciales: Resultado) : ResultadoRepository {
