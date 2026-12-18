@@ -649,8 +649,10 @@ private fun AvisoPitRepetido(
             }
             Text(
                 text = "El PIT ${trabajo.nroPit} (${trabajo.direccion}) está $estado" +
-                    (inspectorNombre?.let { ", asignado a $it" } ?: "") +
-                    ". Si hay que pasarlo a otro inspector, hacelo desde su detalle en el Panel.",
+                    (inspectorNombre?.let { ", asignado a $it" } ?: "") + "." +
+                    if (trabajo.estado == EstadoTrabajo.PENDIENTE) {
+                        " Si hay que pasarlo a otro inspector, hacelo desde su detalle en el Panel."
+                    } else "",
                 style = MaterialTheme.typography.bodyMedium,
                 color = OnStatusVencidoContainer
             )
