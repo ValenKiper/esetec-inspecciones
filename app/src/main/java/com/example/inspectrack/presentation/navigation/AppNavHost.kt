@@ -274,7 +274,9 @@ fun AppNavHost(
                         it.conectividadRepository,
                         it.derivarADibujoUseCase,
                         it.cambiarDibujanteUseCase,
-                        it.cancelarDerivacionUseCase
+                        it.cancelarDerivacionUseCase,
+                        it.reasignarTrabajoUseCase,
+                        it.anularTrabajoUseCase
                     )
                 }
             )

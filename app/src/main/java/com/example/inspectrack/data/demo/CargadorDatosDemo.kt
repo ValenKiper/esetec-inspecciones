@@ -87,6 +87,12 @@ class CargadorDatosDemo(
                 resultado.aMapaFirestore()
             )
         }
+        // Los trabajos de demo sin resultado vuelven a Pendiente: se borra el resultado que haya quedado
+        // de una prueba anterior, si no el trabajo aparece pendiente y con un resultado a la vez.
+        val conResultado = resultados.map { it.trabajoId }.toSet()
+        trabajos.filter { it.id !in conResultado }.forEach { trabajo ->
+            batch.delete(firestore.collection(Firestore.RESULTADOS).document(trabajo.id))
+        }
         batch.commit().await()
 
         val detalleHistorial = if (inspectorHistorial.uid != inspector.uid) {

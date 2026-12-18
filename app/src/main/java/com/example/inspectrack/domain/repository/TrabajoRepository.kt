@@ -27,6 +27,14 @@ interface TrabajoRepository {
     suspend fun guardar(trabajo: Trabajo)
 
     /**
+     * Borra el trabajo (el supervisor lo anula porque se importó por error o ya no hace falta).
+     * No espera al servidor. Los repositorios que no lo necesitan no lo implementan.
+     */
+    suspend fun eliminar(trabajoId: String) {
+        throw UnsupportedOperationException("Este repositorio no permite eliminar trabajos")
+    }
+
+    /**
      * Da permiso de solo lectura al [inspectorId] sobre el trabajo con PIT [nroPitOrigen], para que
      * vea el historial de ese PIT aunque lo haya inspeccionado otra persona. Lo llama el supervisor
      * al asignar un trabajo con pitOrigen. Sin reglas de acceso (Fakes) no hace falta: no hace nada.

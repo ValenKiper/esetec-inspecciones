@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.Directions
 import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.automirrored.filled.FactCheck
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.ManageAccounts
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -82,6 +83,13 @@ fun SupervisorDetalleScreen(
     val sinConexion by viewModel.sinConexion.collectAsState()
     val listaDibujantes by viewModel.listaDibujantes.collectAsState()
     val mensaje by viewModel.mensaje.collectAsState()
+    val listaInspectores by viewModel.listaInspectores.collectAsState()
+    val anulado by viewModel.anulado.collectAsState()
+
+    // Trabajo anulado: ya no existe, se vuelve al Panel.
+    LaunchedEffect(anulado) {
+        if (anulado) onBackClick()
+    }
 
     SupervisorDetalleContent(
         uiState = uiState,
@@ -92,6 +100,9 @@ fun SupervisorDetalleScreen(
         onDerivarADibujo = viewModel::derivarADibujo,
         onCambiarDibujante = viewModel::cambiarDibujante,
         onCancelarDerivacion = viewModel::cancelarDerivacion,
+        listaInspectores = listaInspectores,
+        onReasignar = viewModel::reasignar,
+        onAnular = viewModel::anular,
         mensaje = mensaje,
         onMensajeMostrado = viewModel::mensajeMostrado,
         modifier = modifier
@@ -110,7 +121,10 @@ fun SupervisorDetalleContent(
     onDerivarADibujo: (Usuario) -> Unit = {},
     onCambiarDibujante: (Usuario) -> Unit = {},
     onCancelarDerivacion: () -> Unit = {},
-    /** Error de la última acción de dibujo, se muestra en un Snackbar. */
+    listaInspectores: List<Usuario> = emptyList(),
+    onReasignar: (Usuario) -> Unit = {},
+    onAnular: () -> Unit = {},
+    /** Aviso o error de la última acción, se muestra en un Snackbar. */
     mensaje: String? = null,
     onMensajeMostrado: () -> Unit = {}
 ) {
@@ -200,6 +214,14 @@ fun SupervisorDetalleContent(
                             verticalArrangement = Arrangement.spacedBy(16.dp)
                         ) {
                             FranjaEstado(data)
+                            if (data.trabajo.estado == EstadoTrabajo.PENDIENTE) {
+                                GestionTrabajo(
+                                    data = data,
+                                    listaInspectores = listaInspectores,
+                                    onReasignar = onReasignar,
+                                    onAnular = onAnular
+                                )
+                            }
                             Ubicacion(trabajo = data.trabajo, avisar = avisar)
                             DatosTrabajo(data)
                             ResultadoDelInspector(data)
@@ -236,6 +258,36 @@ private fun FranjaEstado(data: DetalleSupervisor) {
         EstadoTrabajoBadge(trabajo = trabajo, resultado = data.resultado)
         if (trabajo.estado == EstadoTrabajo.PENDIENTE) {
             UrgencyChip(urgencia = trabajo.urgencia(Instant.now()), vencimiento = trabajo.vencimiento)
+        }
+    }
+}
+
+/** Trabajo pendiente: el supervisor lo puede pasar a otro inspector o anular. */
+@Composable
+private fun GestionTrabajo(
+    data: DetalleSupervisor,
+    listaInspectores: List<Usuario>,
+    onReasignar: (Usuario) -> Unit,
+    onAnular: () -> Unit
+) {
+    Seccion(icono = Icons.Default.ManageAccounts, titulo = "Gestión del trabajo") {
+        TextoSecundario("Asignado a ${data.inspectorNombre}. Todavía no fue inspeccionado.")
+        Row(
+            modifier = Modifier.padding(top = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            SelectorReasignar(
+                trabajo = data.trabajo,
+                inspectores = listaInspectores,
+                inspectorActual = data.inspectorNombre,
+                onConfirmado = onReasignar,
+                modifier = Modifier.weight(1f)
+            )
+            BotonAnularTrabajo(
+                trabajo = data.trabajo,
+                onConfirmado = onAnular,
+                modifier = Modifier.weight(1f)
+            )
         }
     }
 }
