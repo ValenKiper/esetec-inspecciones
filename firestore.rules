@@ -148,6 +148,27 @@ service cloud.firestore {
       allow delete: if esSupervisor();
     }
 
+    // ---------- certificaciones ----------
+    // Las crea el supervisor desde el módulo web al certificar trabajos (diaria o cierre de período).
+    // No se borran: si hubo un error se anulan (anulada = true), para que quede el historial.
+    // Los trabajos certificados guardan certificacionDiariaId / certificacionMensualId y su fecha;
+    // esos campos los escribe solo el supervisor (la rama del supervisor en trabajos ya lo permite).
+    match /certificaciones/{certificacionId} {
+      allow read: if esSupervisor();
+      allow create: if esSupervisor()
+                    && request.resource.data.tipo in ['DIARIA', 'MENSUAL']
+                    && request.resource.data.creadaPorId == request.auth.uid
+                    && request.resource.data.trabajoIds is list
+                    && request.resource.data.anulada == false;
+      allow update: if esSupervisor()
+                    && resource.data.anulada == false
+                    && request.resource.data.anulada == true
+                    && request.resource.data.anuladaPorId == request.auth.uid
+                    && request.resource.data.diff(resource.data).affectedKeys()
+                         .hasOnly(['anulada', 'anuladaPorId', 'anuladaPorNombre', 'fechaAnulacion']);
+      allow delete: if false;
+    }
+
     // Cualquier otra colección queda bloqueada (no hay reglas que la permitan).
   }
 }
