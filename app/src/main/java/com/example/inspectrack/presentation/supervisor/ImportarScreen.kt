@@ -5,7 +5,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -64,17 +64,19 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.example.inspectrack.BuildConfig
 import com.example.inspectrack.domain.model.EstadoTrabajo
+import com.example.inspectrack.domain.model.Importancia
 import com.example.inspectrack.domain.model.SegenLeido
 import com.example.inspectrack.domain.model.Trabajo
 import com.example.inspectrack.presentation.components.ConnectivityBanner
 import com.example.inspectrack.presentation.components.PrimaryBottomButton
+import com.example.inspectrack.presentation.components.SelectorImportancia
 import com.example.inspectrack.presentation.theme.InspecTrackTheme
+import com.example.inspectrack.presentation.theme.OnStatusVencidoContainer
 import com.example.inspectrack.presentation.theme.PrimaryBlue
 import com.example.inspectrack.presentation.theme.StatusEnPlazoContainer
 import com.example.inspectrack.presentation.theme.StatusEnPlazoGreen
 import com.example.inspectrack.presentation.theme.StatusVenceProntoAmber
 import com.example.inspectrack.presentation.theme.StatusVenceProntoContainer
-import com.example.inspectrack.presentation.theme.OnStatusVencidoContainer
 import com.example.inspectrack.presentation.theme.StatusVencidoContainer
 import com.example.inspectrack.presentation.theme.StatusVencidoRed
 import java.time.Instant
@@ -99,6 +101,7 @@ fun ImportarScreen(
     val asignando by viewModel.asignando.collectAsState()
     val asignadoSinConexion by viewModel.asignadoSinConexion.collectAsState()
     val trabajoExistente by viewModel.trabajoExistente.collectAsState()
+    val importancia by viewModel.importancia.collectAsState()
 
     val context = LocalContext.current
     val docxLauncher = rememberLauncherForActivityResult(
@@ -139,7 +142,9 @@ fun ImportarScreen(
         onImportarOtro = viewModel::importarOtro,
         onBackClick = onBackClick,
         onVerPanelClick = onVerPanelClick,
-        modifier = modifier
+        modifier = modifier,
+        importancia = importancia,
+        onImportancia = viewModel::seleccionarImportancia
     )
 }
 
@@ -166,7 +171,9 @@ fun ImportarContent(
     /** true = se asignó sin conexión: queda encolado hasta que vuelva. */
     asignadoSinConexion: Boolean = false,
     /** Trabajo que ya existe con el mismo PIT: no se deja asignar para no pisarlo. */
-    trabajoExistente: Trabajo? = null
+    trabajoExistente: Trabajo? = null,
+    importancia: Importancia = Importancia.MEDIA,
+    onImportancia: (Importancia) -> Unit = {}
 ) {
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -232,7 +239,9 @@ fun ImportarContent(
                                 trabajoExistente = trabajoExistente,
                                 onSeleccionarInspector = onSeleccionarInspector,
                                 onAsignarTrabajo = onAsignarTrabajo,
-                                onImportarOtro = onImportarOtro
+                                onImportarOtro = onImportarOtro,
+                                importancia = importancia,
+                                onImportancia = onImportancia
                             )
                         }
                     }
@@ -366,7 +375,9 @@ private fun RevisarDatosPaso(
     trabajoExistente: Trabajo?,
     onSeleccionarInspector: (String) -> Unit,
     onAsignarTrabajo: () -> Unit,
-    onImportarOtro: () -> Unit
+    onImportarOtro: () -> Unit,
+    importancia: Importancia = Importancia.MEDIA,
+    onImportancia: (Importancia) -> Unit = {}
 ) {
     val totalCampos = 10
     val camposFaltantesCount = segenLeido.camposNoLeidos.size
@@ -467,6 +478,13 @@ private fun RevisarDatosPaso(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            Text(
+                text = "Importancia",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold
+            )
+            SelectorImportancia(importancia = importancia, onImportancia = onImportancia)
+
             Text(
                 text = "Asignar a",
                 style = MaterialTheme.typography.titleSmall,

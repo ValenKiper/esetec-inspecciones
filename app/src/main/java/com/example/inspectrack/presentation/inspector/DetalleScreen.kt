@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.Directions
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PersonOff
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -35,9 +36,11 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -49,24 +52,24 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.example.inspectrack.domain.model.EstadoTrabajo
-import com.example.inspectrack.domain.model.inspeccionCompletada
 import com.example.inspectrack.domain.model.Resultado
 import com.example.inspectrack.domain.model.SyncEstado
 import com.example.inspectrack.domain.model.Trabajo
 import com.example.inspectrack.domain.model.Veredicto
+import com.example.inspectrack.domain.model.inspeccionCompletada
 import com.example.inspectrack.domain.model.urgencia
 import com.example.inspectrack.presentation.UiState
 import com.example.inspectrack.presentation.components.ConnectivityBanner
+import com.example.inspectrack.presentation.components.ErrorDeCargaMessage
 import com.example.inspectrack.presentation.components.FotosEvidencia
-import com.example.inspectrack.presentation.components.abrirMapa
-import com.example.inspectrack.presentation.components.llamarTelefono
 import com.example.inspectrack.presentation.components.PrimaryBottomButton
 import com.example.inspectrack.presentation.components.SkeletonCard
-import com.example.inspectrack.presentation.components.ErrorDeCargaMessage
 import com.example.inspectrack.presentation.components.StateMessage
 import com.example.inspectrack.presentation.components.SyncChip
 import com.example.inspectrack.presentation.components.UrgencyChip
 import com.example.inspectrack.presentation.components.VeredictoChip
+import com.example.inspectrack.presentation.components.abrirMapa
+import com.example.inspectrack.presentation.components.llamarTelefono
 import com.example.inspectrack.presentation.theme.InspecTrackTheme
 import com.example.inspectrack.presentation.theme.PrimaryBlue
 import kotlinx.coroutines.launch
@@ -79,10 +82,30 @@ fun DetalleScreen(
     viewModel: DetalleViewModel,
     onBackClick: () -> Unit,
     onRegistrarResultadoClick: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Después de "Cliente ausente": abre la siguiente parada (reemplazando esta pantalla). */
+    onIrAParada: (String) -> Unit = {},
+    /** Después de "Cliente ausente" sin más paradas: vuelve a la lista. */
+    onVolverALista: () -> Unit = onBackClick
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val destino by viewModel.destino.collectAsState()
+    LaunchedEffect(destino) {
+        when (val d = destino) {
+            null -> Unit
+            is DestinoTrasAusente.Parada -> {
+                viewModel.destinoAtendido()
+                onIrAParada(d.trabajoId)
+            }
+            DestinoTrasAusente.Lista -> {
+                viewModel.destinoAtendido()
+                onVolverALista()
+            }
+        }
+    }
     val sinConexion by viewModel.sinConexion.collectAsState()
+    val ruta by viewModel.ruta.collectAsState()
+    val mensaje by viewModel.mensaje.collectAsState()
 
     DetalleContent(
         uiState = uiState,
@@ -90,7 +113,11 @@ fun DetalleScreen(
         onBackClick = onBackClick,
         onRegistrarResultadoClick = onRegistrarResultadoClick,
         onReintentar = viewModel::cargarDetalle,
-        modifier = modifier
+        modifier = modifier,
+        ruta = ruta,
+        onClienteAusente = if (viewModel.permiteClienteAusente) viewModel::marcarClienteAusente else null,
+        mensaje = mensaje,
+        onMensajeMostrado = viewModel::mensajeMostrado
     )
 }
 
@@ -102,13 +129,25 @@ fun DetalleContent(
     onBackClick: () -> Unit,
     onRegistrarResultadoClick: (String) -> Unit,
     onReintentar: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Lugar del trabajo en la ruta y si la ruta del supervisor deja registrarlo. */
+    ruta: RutaDetalle = RutaDetalle(),
+    /** null = no se ofrece "Cliente ausente". true marca, false deshace. */
+    onClienteAusente: ((Boolean) -> Unit)? = null,
+    mensaje: String? = null,
+    onMensajeMostrado: () -> Unit = {}
 ) {
     val context = LocalContext.current
     // Avisos de "Cómo llegar" / "Llamar" cuando no hay una app que los pueda abrir.
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val avisar: (String) -> Unit = { mensaje -> scope.launch { snackbarHostState.showSnackbar(mensaje) } }
+    LaunchedEffect(mensaje) {
+        if (mensaje != null) {
+            snackbarHostState.showSnackbar(mensaje)
+            onMensajeMostrado()
+        }
+    }
 
     val trabajoActual = (uiState as? UiState.Content)?.data?.trabajo
 
@@ -149,17 +188,11 @@ fun DetalleContent(
         },
         bottomBar = {
             if ((trabajoActual != null) && !trabajoActual.estado.inspeccionCompletada) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surface)
-                        .padding(16.dp)
-                ) {
-                    PrimaryBottomButton(
-                        texto = "Registrar resultado",
-                        onClick = { onRegistrarResultadoClick(trabajoActual.id) }
-                    )
-                }
+                AccionesPendiente(
+                    ruta = ruta,
+                    onRegistrar = { onRegistrarResultadoClick(trabajoActual.id) },
+                    onClienteAusente = onClienteAusente
+                )
             }
         }
     ) { innerPadding ->
@@ -533,6 +566,93 @@ private val FORMATO_FECHA: DateTimeFormatter =
     DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm").withZone(ZoneId.systemDefault())
 
 private fun formatearFecha(fecha: Instant): String = FORMATO_FECHA.format(fecha)
+
+/**
+ * Botones de abajo de un trabajo pendiente: "Registrar resultado" y "Cliente ausente".
+ * Si la ruta obligatoria del supervisor le pide pasar antes por otra parada, lo explica y no deja
+ * registrar ni marcar ausente.
+ */
+@Composable
+private fun AccionesPendiente(
+    ruta: RutaDetalle,
+    onRegistrar: () -> Unit,
+    onClienteAusente: ((Boolean) -> Unit)?
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surface)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        if (!ruta.puedeRegistrar) {
+            val parada = ruta.paradaActual
+            Text(
+                text = if (parada != null) {
+                    "Tu supervisor armó tu ruta. Primero tenés que pasar por la parada ${parada.ordenRuta}: ${parada.direccion}."
+                } else {
+                    "Tu supervisor armó tu ruta. Seguí el orden de las paradas."
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        } else if (ruta.numero != null) {
+            Text(
+                text = if (ruta.deSupervisor) {
+                    "Parada ${ruta.numero} de la ruta de tu supervisor"
+                } else {
+                    "Parada ${ruta.numero} de tu ruta"
+                },
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        if (ruta.clienteAusenteFecha != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Marcaste cliente ausente el ${formatearFecha(ruta.clienteAusenteFecha)}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f)
+                )
+                if (onClienteAusente != null) {
+                    TextButton(
+                        onClick = { onClienteAusente(false) },
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                    ) {
+                        Text("Deshacer")
+                    }
+                }
+            }
+        }
+
+        PrimaryBottomButton(
+            texto = "Registrar resultado",
+            enabled = ruta.puedeRegistrar,
+            onClick = onRegistrar
+        )
+
+        if (onClienteAusente != null && ruta.puedeRegistrar && ruta.clienteAusenteFecha == null) {
+            OutlinedButton(
+                onClick = { onClienteAusente(true) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.PersonOff,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(if (ruta.numero != null) "Cliente ausente, seguir con la ruta" else "Cliente ausente")
+            }
+        }
+    }
+}
 
 // PREVIEWS
 

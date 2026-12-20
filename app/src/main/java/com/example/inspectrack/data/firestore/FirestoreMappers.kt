@@ -1,8 +1,10 @@
 package com.example.inspectrack.data.firestore
 
 import android.util.Log
+import com.example.inspectrack.domain.model.AutorRuta
 import com.example.inspectrack.domain.model.EstadoTrabajo
 import com.example.inspectrack.domain.model.Foto
+import com.example.inspectrack.domain.model.Importancia
 import com.example.inspectrack.domain.model.Resultado
 import com.example.inspectrack.domain.model.SyncEstado
 import com.example.inspectrack.domain.model.Trabajo
@@ -41,6 +43,19 @@ internal object Firestore {
     const val CAMPO_CAD_URL = "cadUrl"
     const val CAMPO_OBSERVACION_DIBUJO = "observacionDibujo"
     const val CAMPO_FECHA_ENTREGA_DIBUJO = "fechaEntregaDibujo"
+
+    // Ruta y fecha de completado: compartidos con el módulo web (mismos nombres y valores).
+    // Se escriben solo con update() de esos campos; tienen que coincidir con firestore.rules.
+    const val CAMPO_ORDEN_RUTA = "ordenRuta"
+    const val CAMPO_RUTA_DEFINIDA_POR = "rutaDefinidaPor"
+    const val CAMPO_RUTA_ACTUALIZADA = "rutaActualizada"
+    const val CAMPO_FECHA_COMPLETADO = "fechaCompletado"
+    const val CAMPO_CLIENTE_AUSENTE_FECHA = "clienteAusenteFecha"
+    /** "ALTA" | "MEDIA" | "BAJA"; solo lo escribe el supervisor. Si falta, MEDIA. */
+    const val CAMPO_IMPORTANCIA = "importancia"
+
+    // En resultados/{id}.
+    const val CAMPO_FECHA = "fecha"
 }
 
 // ---------- Trabajo ----------
@@ -48,7 +63,7 @@ internal object Firestore {
 /**
  * Documento de "trabajos/{id}". El id del documento es [Trabajo.id], por eso no se guarda como campo.
  *
- * No incluye los campos de dibujo: [guardar] escribe con merge, así que quedan como estén. Si se
+ * No incluye los campos de dibujo, de ruta ni fechaCompletado: [guardar] escribe con merge, así que quedan como estén. Si se
  * mandaran acá (aunque sea en null), cuando el inspector completa un trabajo cambiarían campos
  * además de "estado" y las reglas rechazarían la escritura.
  */
@@ -68,7 +83,8 @@ internal fun Trabajo.aMapaFirestore(): Map<String, Any?> = mapOf(
     "estado" to estado.name,
     "inspectorId" to inspectorId,
     "latitud" to latitud,
-    "longitud" to longitud
+    "longitud" to longitud,
+    Firestore.CAMPO_IMPORTANCIA to importancia.name
 )
 
 /** Campos de derivación a dibujo (los escribe el supervisor). */
@@ -93,6 +109,26 @@ internal fun camposEntregaFirestore(
     Firestore.CAMPO_CAD_URL to cadUrl,
     Firestore.CAMPO_OBSERVACION_DIBUJO to observacionDibujo,
     Firestore.CAMPO_FECHA_ENTREGA_DIBUJO to Timestamp(fechaEntregaDibujo)
+)
+
+/** Campos de ruta de un trabajo (orden null = fuera de la ruta, sin autor). */
+internal fun camposRutaFirestore(
+    ordenRuta: Int?,
+    autor: AutorRuta,
+    fecha: java.time.Instant
+): Map<String, Any?> = buildMap {
+    put(Firestore.CAMPO_ORDEN_RUTA, ordenRuta?.toLong())
+    put(Firestore.CAMPO_RUTA_DEFINIDA_POR, if (ordenRuta == null) null else autor.name)
+    put(Firestore.CAMPO_RUTA_ACTUALIZADA, Timestamp(fecha))
+    // Solo el supervisor: una ruta nueva vuelve a poner como parada los trabajos con cliente ausente.
+    // El inspector no puede tocar este campo al ordenar (las reglas se lo rechazarían).
+    if (autor == AutorRuta.SUPERVISOR) put(Firestore.CAMPO_CLIENTE_AUSENTE_FECHA, null)
+}
+
+/** Lo escribe el inspector al registrar el resultado. */
+internal fun camposCompletadoFirestore(fecha: java.time.Instant): Map<String, Any> = mapOf(
+    Firestore.CAMPO_ESTADO to EstadoTrabajo.COMPLETADO.name,
+    Firestore.CAMPO_FECHA_COMPLETADO to Timestamp(fecha)
 )
 
 /** Todos los campos de dibujo que tenga el trabajo (para los datos de demo, que se cargan enteros). */
@@ -129,12 +165,22 @@ internal fun DocumentSnapshot.aTrabajo(): Trabajo? {
             inspectorId = getString("inspectorId"),
             latitud = getDouble("latitud"),
             longitud = getDouble("longitud"),
+            importancia = getString(Firestore.CAMPO_IMPORTANCIA)
+                ?.let { v -> Importancia.entries.find { it.name == v } }
+                ?: Importancia.MEDIA,
             dibujanteId = getString(Firestore.CAMPO_DIBUJANTE_ID),
             dibujanteNombre = getString(Firestore.CAMPO_DIBUJANTE_NOMBRE),
             fechaDerivacion = getTimestamp(Firestore.CAMPO_FECHA_DERIVACION)?.toInstant(),
             cadUrl = getString(Firestore.CAMPO_CAD_URL),
             observacionDibujo = getString(Firestore.CAMPO_OBSERVACION_DIBUJO),
-            fechaEntregaDibujo = getTimestamp(Firestore.CAMPO_FECHA_ENTREGA_DIBUJO)?.toInstant()
+            fechaEntregaDibujo = getTimestamp(Firestore.CAMPO_FECHA_ENTREGA_DIBUJO)?.toInstant(),
+            // Desde la web el número puede llegar como double (JavaScript no distingue): se acepta igual.
+            ordenRuta = (get(Firestore.CAMPO_ORDEN_RUTA) as? Number)?.toInt()?.takeIf { it > 0 },
+            rutaDefinidaPor = getString(Firestore.CAMPO_RUTA_DEFINIDA_POR)
+                ?.let { v -> AutorRuta.entries.find { it.name == v } },
+            rutaActualizada = getTimestamp(Firestore.CAMPO_RUTA_ACTUALIZADA)?.toInstant(),
+            fechaCompletado = getTimestamp(Firestore.CAMPO_FECHA_COMPLETADO)?.toInstant(),
+            clienteAusenteFecha = getTimestamp(Firestore.CAMPO_CLIENTE_AUSENTE_FECHA)?.toInstant()
         )
     } catch (e: RuntimeException) {
         // Por ejemplo, un campo cargado a mano con el tipo equivocado (texto en vez de fecha).

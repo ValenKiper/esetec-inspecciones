@@ -8,17 +8,20 @@ import com.example.inspectrack.domain.model.Resultado
 import com.example.inspectrack.domain.model.SyncEstado
 import com.example.inspectrack.domain.repository.ResultadoRepository
 import com.example.inspectrack.domain.repository.TrabajoRepository
+import com.google.firebase.Timestamp
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.Source
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.awaitClose
-import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.tasks.await
+import java.time.Instant
 
 /**
  * Resultados en la colección "resultados" de Firestore, un documento por trabajo (id = trabajoId).
@@ -54,6 +57,28 @@ class FirestoreResultadoRepository(
             }
         awaitClose { registro.remove() }
     }.distinctUntilChanged()
+
+    override fun observarEntre(desde: Instant, hasta: Instant): Flow<List<Resultado>> = callbackFlow {
+        // Rango sobre un solo campo: no necesita índice compuesto. Solo el supervisor puede leer
+        // todos los resultados (las reglas rechazan esta consulta a otros roles).
+        val registro = coleccion
+            .whereGreaterThanOrEqualTo(Firestore.CAMPO_FECHA, Timestamp(desde))
+            .whereLessThan(Firestore.CAMPO_FECHA, Timestamp(hasta))
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    Log.e(Firestore.TAG, "Error escuchando resultados por fecha", error)
+                    val mensaje = if (error.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                        "No tenés permiso para ver los trabajos realizados."
+                    } else {
+                        "No se pudieron cargar los trabajos realizados. Intentá de nuevo."
+                    }
+                    close(IllegalStateException(mensaje, error))
+                    return@addSnapshotListener
+                }
+                if (snapshot != null) trySend(snapshot.documents.mapNotNull { it.aResultado() })
+            }
+        awaitClose { registro.remove() }
+    }
 
     override suspend fun registrar(resultado: Resultado) {
         coleccion.document(resultado.trabajoId)

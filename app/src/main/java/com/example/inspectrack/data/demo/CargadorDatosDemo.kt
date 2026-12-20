@@ -5,7 +5,9 @@ import com.example.inspectrack.data.firestore.Firestore
 import com.example.inspectrack.data.firestore.aMapaFirestore
 import com.example.inspectrack.data.firestore.camposDibujoFirestore
 import com.example.inspectrack.domain.geo.Geocodificador
+import com.example.inspectrack.domain.model.EstadoTrabajo
 import com.google.firebase.FirebaseNetworkException
+import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -15,7 +17,8 @@ import kotlinx.coroutines.tasks.await
 import java.time.Instant
 
 /**
- * Solo para builds debug: sube a Firestore los mismos trabajos de prueba que usan los Fake,
+ * Solo para builds debug. Primero sube el volumen de prueba de [DatosVolumen] para todos los
+ * inspectores. Después, como antes, sube los mismos trabajos de prueba que usan los Fake,
  * asignados al inspector de demo, con sus resultados. Los trabajos 7 y 8 quedan derivados a
  * dibujante@demo.com (en dibujo y con el dibujo entregado).
  *
@@ -29,8 +32,55 @@ class CargadorDatosDemo(
 
     private class InspectorDemo(val uid: String, val nombre: String)
 
+    /**
+     * Carga el volumen de prueba para todos los inspectores y, si encuentra al inspector de demo,
+     * también los trabajos de demo fijos (historial, dibujos).
+     */
     suspend fun cargar(): Result<String> = try {
         val inspectores = leerInspectores()
+        if (inspectores.isEmpty()) {
+            Result.failure(IllegalStateException("No hay ningún usuario con rol INSPECTOR en la colección usuarios."))
+        } else {
+            val volumen = cargarVolumen(inspectores)
+            val base = cargarDemoBase(inspectores)
+            Result.success(
+                volumen + " " + base.fold({ it }, { "Demo fija no cargada: ${it.message}" })
+            )
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.e(Firestore.TAG, "Error cargando datos de demo", e)
+        Result.failure(IllegalStateException(mensajeDeError(e)))
+    }
+
+    /** Ver [DatosVolumen]. Devuelve el resumen para mostrar. */
+    private suspend fun cargarVolumen(inspectores: List<DocumentSnapshot>): String {
+        val lote = DatosVolumen.generar(
+            inspectores.map { DatosVolumen.InspectorVolumen(it.id, it.getString(Firestore.CAMPO_NOMBRE) ?: it.id) },
+            Instant.now()
+        )
+        val escrituras = lote.trabajos.map { trabajo ->
+            // set() sin merge: deja cada trabajo como nuevo (sin ruta ni marcas de pruebas anteriores).
+            val datos = trabajo.aMapaFirestore() +
+                (Firestore.CAMPO_LECTORES_HISTORIAL to emptyList<String>()) +
+                listOfNotNull(trabajo.fechaCompletado?.let { Firestore.CAMPO_FECHA_COMPLETADO to Timestamp(it) })
+            firestore.collection(Firestore.TRABAJOS).document(trabajo.id) to datos
+        } + lote.resultados.map { resultado ->
+            firestore.collection(Firestore.RESULTADOS).document(resultado.trabajoId) to resultado.aMapaFirestore()
+        }
+        // Firestore admite hasta 500 escrituras por batch.
+        escrituras.chunked(MAX_ESCRITURAS_POR_BATCH).forEach { parte ->
+            val batch = firestore.batch()
+            parte.forEach { (ref, datos) -> batch.set(ref, datos) }
+            batch.commit().await()
+        }
+        val pendientes = lote.trabajos.count { it.estado == EstadoTrabajo.PENDIENTE }
+        return "Listo: $pendientes pendientes y ${lote.resultados.size} realizados de prueba " +
+            "para ${inspectores.size} inspectores."
+    }
+
+    private suspend fun cargarDemoBase(inspectores: List<DocumentSnapshot>): Result<String> = try {
         val inspector = elegirInspectorDemo(inspectores).getOrElse { return Result.failure(it) }
         // La visita anterior del PIT 2600034871 la hizo inspector2 (si existe), para mostrar
         // historial de otro inspector. Si no está cargado, queda el mismo inspector de demo.
@@ -107,13 +157,13 @@ class CargadorDatosDemo(
             " $sinGeocodificar dirección(es) no se pudieron ubicar: usan la ubicación de respaldo."
         } else ""
         Result.success(
-            "Listo: ${trabajos.size} trabajos y ${resultados.size} resultados de demo para ${inspector.nombre}." +
+            "Demo fija: ${trabajos.size} trabajos y ${resultados.size} resultados para ${inspector.nombre}." +
                 detalleHistorial + detalleDibujo + detalleUbicacion
         )
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        Log.e(Firestore.TAG, "Error cargando datos de demo", e)
+        Log.e(Firestore.TAG, "Error cargando la demo fija", e)
         Result.failure(IllegalStateException(mensajeDeError(e)))
     }
 
@@ -177,5 +227,6 @@ class CargadorDatosDemo(
         const val EMAIL_INSPECTOR_HISTORIAL = "inspector2@demo.com"
         const val EMAIL_DIBUJANTE_DEMO = "dibujante@demo.com"
         const val PREFIJO_ID = "demo-"
+        const val MAX_ESCRITURAS_POR_BATCH = 450
     }
 }

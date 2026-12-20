@@ -15,6 +15,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.inspectrack.di.AppContainer
+import com.example.inspectrack.domain.model.AutorRuta
 import com.example.inspectrack.domain.model.Rol
 import com.example.inspectrack.domain.model.Usuario
 import com.example.inspectrack.domain.usecase.SinEnviar
@@ -22,6 +23,7 @@ import com.example.inspectrack.presentation.ViewModelFactory
 import com.example.inspectrack.presentation.arranque.ArranqueScreen
 import com.example.inspectrack.presentation.arranque.ArranqueViewModel
 import com.example.inspectrack.presentation.components.ConfirmarCerrarSesionDialog
+import com.example.inspectrack.presentation.components.SeccionSupervisor
 import com.example.inspectrack.presentation.dibujante.DibujanteDetalleScreen
 import com.example.inspectrack.presentation.dibujante.DibujanteDetalleViewModel
 import com.example.inspectrack.presentation.dibujante.DibujanteListaScreen
@@ -36,12 +38,20 @@ import com.example.inspectrack.presentation.inspector.RegistrarScreen
 import com.example.inspectrack.presentation.inspector.RegistrarViewModel
 import com.example.inspectrack.presentation.login.LoginScreen
 import com.example.inspectrack.presentation.login.LoginViewModel
+import com.example.inspectrack.presentation.ruta.RutaScreen
+import com.example.inspectrack.presentation.ruta.RutaViewModel
 import com.example.inspectrack.presentation.supervisor.ImportarScreen
 import com.example.inspectrack.presentation.supervisor.ImportarViewModel
+import com.example.inspectrack.presentation.supervisor.InspectoresScreen
+import com.example.inspectrack.presentation.supervisor.InspectoresViewModel
 import com.example.inspectrack.presentation.supervisor.PanelScreen
 import com.example.inspectrack.presentation.supervisor.PanelViewModel
+import com.example.inspectrack.presentation.supervisor.RealizadosScreen
+import com.example.inspectrack.presentation.supervisor.RealizadosViewModel
 import com.example.inspectrack.presentation.supervisor.SupervisorDetalleScreen
 import com.example.inspectrack.presentation.supervisor.SupervisorDetalleViewModel
+import com.example.inspectrack.presentation.supervisor.TrabajosInspectorScreen
+import com.example.inspectrack.presentation.supervisor.TrabajosInspectorViewModel
 import kotlinx.coroutines.launch
 
 /** Rutas de la app. Las que llevan `{trabajoId}` reciben el id del trabajo como argumento. */
@@ -57,13 +67,23 @@ object Rutas {
     const val SUPERVISOR_DETALLE = "panel/detalle/{trabajoId}"
     const val DIBUJANTE_LISTA = "dibujante"
     const val DIBUJANTE_DETALLE = "dibujante/detalle/{trabajoId}"
+    /** El inspector arma (o ve) su propia ruta. */
+    const val MI_RUTA = "ruta"
+    const val REALIZADOS = "realizados"
+    const val INSPECTORES = "inspectores"
+    const val INSPECTOR_TRABAJOS = "inspectores/{inspectorId}"
+    /** El supervisor le arma la ruta a un inspector. */
+    const val RUTA_INSPECTOR = "inspectores/{inspectorId}/ruta"
 
     const val ARG_TRABAJO_ID = "trabajoId"
+    const val ARG_INSPECTOR_ID = "inspectorId"
 
     fun detalle(trabajoId: String) = "detalle/$trabajoId"
     fun registrar(trabajoId: String) = "registrar/$trabajoId"
     fun dibujanteDetalle(trabajoId: String) = "dibujante/detalle/$trabajoId"
     fun supervisorDetalle(trabajoId: String) = "panel/detalle/$trabajoId"
+    fun inspectorTrabajos(inspectorId: String) = "inspectores/$inspectorId"
+    fun rutaInspector(inspectorId: String) = "inspectores/$inspectorId/ruta"
 }
 
 @Composable
@@ -73,6 +93,22 @@ fun AppNavHost(
     navController: NavHostController = rememberNavController()
 ) {
     val trabajoIdArg = listOf(navArgument(Rutas.ARG_TRABAJO_ID) { type = NavType.StringType })
+    val inspectorIdArg = listOf(navArgument(Rutas.ARG_INSPECTOR_ID) { type = NavType.StringType })
+
+    // Barra inferior del supervisor: el Panel queda siempre en la base del historial y cada sección
+    // conserva su estado (filtros, scroll) al ir y volver.
+    val irASeccionSupervisor: (SeccionSupervisor) -> Unit = { seccion ->
+        when (seccion) {
+            SeccionSupervisor.PANEL -> navController.popBackStack(Rutas.PANEL, inclusive = false)
+            else -> navController.navigate(
+                if (seccion == SeccionSupervisor.REALIZADOS) Rutas.REALIZADOS else Rutas.INSPECTORES
+            ) {
+                popUpTo(Rutas.PANEL) { saveState = true }
+                launchSingleTop = true
+                restoreState = true
+            }
+        }
+    }
 
     // Cierra la sesión (y borra el perfil guardado) y vuelve al Login borrando todo el historial.
     val scope = rememberCoroutineScope()
@@ -171,8 +207,25 @@ fun AppNavHost(
                 onPerfilClick = cerrarSesion,
                 onMapaClick = {
                     navController.navigate(Rutas.MAPA) { launchSingleTop = true }
+                },
+                onArmarRutaClick = { navController.navigate(Rutas.MI_RUTA) { launchSingleTop = true } }
+            )
+        }
+
+        composable(Rutas.MI_RUTA) {
+            val vm: RutaViewModel = viewModel(
+                factory = ViewModelFactory(container) {
+                    RutaViewModel(
+                        inspectorId = null,
+                        autor = AutorRuta.INSPECTOR,
+                        trabajoRepository = it.trabajoRepository,
+                        authRepository = it.authRepository,
+                        conectividadRepository = it.conectividadRepository,
+                        armarRutaUseCase = it.armarRutaUseCase
+                    )
                 }
             )
+            RutaScreen(viewModel = vm, onBackClick = { navController.popBackStack() })
         }
 
         composable(Rutas.MAPA) {
@@ -204,14 +257,23 @@ fun AppNavHost(
                         it.trabajoRepository,
                         it.verHistorialUseCase,
                         it.resultadoRepository,
-                        it.conectividadRepository
+                        it.conectividadRepository,
+                        it.authRepository,
+                        it.marcarClienteAusenteUseCase
                     )
                 }
             )
             DetalleScreen(
                 viewModel = vm,
                 onBackClick = { navController.popBackStack() },
-                onRegistrarResultadoClick = { id -> navController.navigate(Rutas.registrar(id)) }
+                onRegistrarResultadoClick = { id -> navController.navigate(Rutas.registrar(id)) },
+                // Cliente ausente: la siguiente parada reemplaza a esta, así "atrás" vuelve a la lista.
+                onIrAParada = { id ->
+                    navController.navigate(Rutas.detalle(id)) {
+                        popUpTo(Rutas.DETALLE) { inclusive = true }
+                    }
+                },
+                onVolverALista = { navController.popBackStack(Rutas.LISTA, inclusive = false) }
             )
         }
 
@@ -257,8 +319,69 @@ fun AppNavHost(
                 viewModel = vm,
                 onPerfilClick = cerrarSesion,
                 onImportarClick = { navController.navigate(Rutas.IMPORTAR) },
-                onTrabajoClick = { trabajoId -> navController.navigate(Rutas.supervisorDetalle(trabajoId)) }
+                onTrabajoClick = { trabajoId -> navController.navigate(Rutas.supervisorDetalle(trabajoId)) },
+                onSeccionClick = irASeccionSupervisor
             )
+        }
+
+        composable(Rutas.REALIZADOS) {
+            val vm: RealizadosViewModel = viewModel(
+                factory = ViewModelFactory(container) {
+                    RealizadosViewModel(it.obtenerRealizadosUseCase, it.authRepository, it.conectividadRepository)
+                }
+            )
+            RealizadosScreen(
+                viewModel = vm,
+                onTrabajoClick = { trabajoId -> navController.navigate(Rutas.supervisorDetalle(trabajoId)) },
+                onSeccionClick = irASeccionSupervisor,
+                onPerfilClick = cerrarSesion
+            )
+        }
+
+        composable(Rutas.INSPECTORES) {
+            val vm: InspectoresViewModel = viewModel(
+                factory = ViewModelFactory(container) {
+                    InspectoresViewModel(it.trabajoRepository, it.authRepository, it.conectividadRepository)
+                }
+            )
+            InspectoresScreen(
+                viewModel = vm,
+                onInspectorClick = { id -> navController.navigate(Rutas.inspectorTrabajos(id)) },
+                onSeccionClick = irASeccionSupervisor,
+                onPerfilClick = cerrarSesion
+            )
+        }
+
+        composable(Rutas.INSPECTOR_TRABAJOS, arguments = inspectorIdArg) { entry ->
+            val inspectorId = entry.arguments?.getString(Rutas.ARG_INSPECTOR_ID).orEmpty()
+            val vm: TrabajosInspectorViewModel = viewModel(
+                factory = ViewModelFactory(container) {
+                    TrabajosInspectorViewModel(inspectorId, it.trabajoRepository, it.authRepository, it.conectividadRepository)
+                }
+            )
+            TrabajosInspectorScreen(
+                viewModel = vm,
+                onBackClick = { navController.popBackStack() },
+                onTrabajoClick = { trabajoId -> navController.navigate(Rutas.supervisorDetalle(trabajoId)) },
+                onArmarRutaClick = { id -> navController.navigate(Rutas.rutaInspector(id)) }
+            )
+        }
+
+        composable(Rutas.RUTA_INSPECTOR, arguments = inspectorIdArg) { entry ->
+            val inspectorId = entry.arguments?.getString(Rutas.ARG_INSPECTOR_ID).orEmpty()
+            val vm: RutaViewModel = viewModel(
+                factory = ViewModelFactory(container) {
+                    RutaViewModel(
+                        inspectorId = inspectorId,
+                        autor = AutorRuta.SUPERVISOR,
+                        trabajoRepository = it.trabajoRepository,
+                        authRepository = it.authRepository,
+                        conectividadRepository = it.conectividadRepository,
+                        armarRutaUseCase = it.armarRutaUseCase
+                    )
+                }
+            )
+            RutaScreen(viewModel = vm, onBackClick = { navController.popBackStack() })
         }
 
         composable(Rutas.SUPERVISOR_DETALLE, arguments = trabajoIdArg) { entry ->
@@ -276,7 +399,8 @@ fun AppNavHost(
                         it.cambiarDibujanteUseCase,
                         it.cancelarDerivacionUseCase,
                         it.reasignarTrabajoUseCase,
-                        it.anularTrabajoUseCase
+                        it.anularTrabajoUseCase,
+                        it.cambiarImportanciaUseCase
                     )
                 }
             )

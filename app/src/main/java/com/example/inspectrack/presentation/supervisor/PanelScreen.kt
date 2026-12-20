@@ -60,12 +60,14 @@ import com.example.inspectrack.domain.model.Usuario
 import com.example.inspectrack.domain.model.Veredicto
 import com.example.inspectrack.presentation.UiState
 import com.example.inspectrack.presentation.components.ConnectivityBanner
-import com.example.inspectrack.presentation.components.SkeletonCard
 import com.example.inspectrack.presentation.components.ErrorDeCargaMessage
+import com.example.inspectrack.presentation.components.SeccionSupervisor
+import com.example.inspectrack.presentation.components.SkeletonCard
 import com.example.inspectrack.presentation.components.StateMessage
+import com.example.inspectrack.presentation.components.SupervisorBottomBar
 import com.example.inspectrack.presentation.components.lineaPitServicio
-import com.example.inspectrack.presentation.components.unirConPunto
 import com.example.inspectrack.presentation.components.textoVencimiento
+import com.example.inspectrack.presentation.components.unirConPunto
 import com.example.inspectrack.presentation.theme.InspecTrackTheme
 import com.example.inspectrack.presentation.theme.PrimaryBlue
 import com.example.inspectrack.presentation.theme.PrimaryBlueContainer
@@ -82,7 +84,8 @@ fun PanelScreen(
     onPerfilClick: () -> Unit,
     onImportarClick: () -> Unit,
     onTrabajoClick: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onSeccionClick: (SeccionSupervisor) -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val sinConexion by viewModel.sinConexion.collectAsState()
@@ -122,7 +125,8 @@ fun PanelScreen(
         onMensajeMostrado = viewModel::mensajeMostrado,
         onQuitarFiltros = viewModel::quitarFiltros,
         onTrabajoClick = onTrabajoClick,
-        modifier = modifier
+        modifier = modifier,
+        onSeccionClick = onSeccionClick
     )
 }
 
@@ -156,7 +160,8 @@ fun PanelContent(
     onMensajeMostrado: () -> Unit = {},
     onQuitarFiltros: () -> Unit = {},
     /** Abre el Detalle del trabajo. */
-    onTrabajoClick: (String) -> Unit = {}
+    onTrabajoClick: (String) -> Unit = {},
+    onSeccionClick: (SeccionSupervisor) -> Unit = {}
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(mensaje) {
@@ -169,6 +174,9 @@ fun PanelContent(
     Scaffold(
         modifier = modifier.fillMaxSize(),
         snackbarHost = { SnackbarHost(snackbarHostState) },
+        bottomBar = {
+            SupervisorBottomBar(seccionActual = SeccionSupervisor.PANEL, onSeccionClick = onSeccionClick)
+        },
         topBar = {
             TopAppBar(
                 title = {

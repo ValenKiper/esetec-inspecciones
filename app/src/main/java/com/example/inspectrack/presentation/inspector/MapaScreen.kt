@@ -53,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
@@ -66,13 +67,18 @@ import com.example.inspectrack.domain.model.Urgencia
 import com.example.inspectrack.domain.model.urgencia
 import com.example.inspectrack.presentation.UiState
 import com.example.inspectrack.presentation.components.ConnectivityBanner
+import com.example.inspectrack.presentation.components.ErrorDeCargaMessage
 import com.example.inspectrack.presentation.components.InspectorBottomBar
 import com.example.inspectrack.presentation.components.SeccionInspector
-import com.example.inspectrack.presentation.components.ErrorDeCargaMessage
 import com.example.inspectrack.presentation.components.StateMessage
 import com.example.inspectrack.presentation.components.UrgencyChip
+import com.example.inspectrack.presentation.components.marcadorNumerado
 import com.example.inspectrack.presentation.theme.InspecTrackTheme
+import com.example.inspectrack.presentation.theme.OutlineGrey
 import com.example.inspectrack.presentation.theme.PrimaryBlue
+import com.example.inspectrack.presentation.theme.StatusEnPlazoGreen
+import com.example.inspectrack.presentation.theme.StatusVenceProntoAmber
+import com.example.inspectrack.presentation.theme.StatusVencidoRed
 import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.model.BitmapDescriptorFactory
 import com.google.android.gms.maps.model.CameraPosition
@@ -397,6 +403,8 @@ private fun MapaGoogle(
         yaEncuadrado = true
     }
 
+    val densidad = LocalDensity.current.density
+
     GoogleMap(
         modifier = Modifier.fillMaxSize(),
         cameraPositionState = cameraPositionState,
@@ -411,9 +419,23 @@ private fun MapaGoogle(
         trabajos.forEach { trabajo ->
             val posicion = LatLng(trabajo.latitud!!, trabajo.longitud!!)
             val markerState = remember(trabajo.id, posicion) { MarkerState(position = posicion) }
+            val urgencia = trabajo.urgencia(ahora)
+            val numero = trabajo.ordenRuta
+            // En la ruta: círculo con el número de parada, del color de la urgencia.
+            val icono = if (numero != null) {
+                remember(numero, urgencia, trabajo.clienteAusenteFecha != null) {
+                    marcadorNumerado(
+                        numero,
+                        if (trabajo.clienteAusenteFecha != null) OutlineGrey else colorSegunUrgencia(urgencia),
+                        densidad
+                    )
+                }
+            } else {
+                BitmapDescriptorFactory.defaultMarker(hueSegunUrgencia(urgencia))
+            }
             Marker(
                 state = markerState,
-                icon = BitmapDescriptorFactory.defaultMarker(hueSegunUrgencia(trabajo.urgencia(ahora))),
+                icon = icono,
                 onClick = {
                     onMarcadorClick(trabajo)
                     false // false = el mapa también centra la cámara en el marcador.
@@ -421,6 +443,12 @@ private fun MapaGoogle(
             )
         }
     }
+}
+
+private fun colorSegunUrgencia(urgencia: Urgencia): Color = when (urgencia) {
+    Urgencia.VENCIDO -> StatusVencidoRed
+    Urgencia.VENCE_PRONTO -> StatusVenceProntoAmber
+    Urgencia.EN_PLAZO -> StatusEnPlazoGreen
 }
 
 private fun hueSegunUrgencia(urgencia: Urgencia): Float = when (urgencia) {
@@ -456,7 +484,7 @@ private fun TarjetaTrabajoMapa(
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                text = "PIT ${trabajo.nroPit}",
+                text = listOfNotNull(trabajo.ordenRuta?.let { "Parada $it" }, "PIT ${trabajo.nroPit}").joinToString(" · "),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

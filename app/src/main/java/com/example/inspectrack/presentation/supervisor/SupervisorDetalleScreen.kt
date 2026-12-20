@@ -18,10 +18,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Assignment
+import androidx.compose.material.icons.automirrored.filled.FactCheck
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Directions
 import androidx.compose.material.icons.filled.Draw
-import androidx.compose.material.icons.automirrored.filled.FactCheck
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.ManageAccounts
 import androidx.compose.material.icons.filled.Place
@@ -51,8 +51,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.example.inspectrack.domain.model.AutorRuta
 import com.example.inspectrack.domain.model.EstadoTrabajo
 import com.example.inspectrack.domain.model.Foto
+import com.example.inspectrack.domain.model.Importancia
 import com.example.inspectrack.domain.model.Resultado
 import com.example.inspectrack.domain.model.SyncEstado
 import com.example.inspectrack.domain.model.Trabajo
@@ -63,6 +65,7 @@ import com.example.inspectrack.presentation.UiState
 import com.example.inspectrack.presentation.components.ConnectivityBanner
 import com.example.inspectrack.presentation.components.ErrorDeCargaMessage
 import com.example.inspectrack.presentation.components.FotosEvidencia
+import com.example.inspectrack.presentation.components.SelectorImportancia
 import com.example.inspectrack.presentation.components.SkeletonCard
 import com.example.inspectrack.presentation.components.UrgencyChip
 import com.example.inspectrack.presentation.components.VeredictoChip
@@ -70,8 +73,11 @@ import com.example.inspectrack.presentation.components.abrirMapa
 import com.example.inspectrack.presentation.components.llamarTelefono
 import com.example.inspectrack.presentation.theme.InspecTrackTheme
 import com.example.inspectrack.presentation.theme.PrimaryBlue
+import com.example.inspectrack.presentation.theme.StatusVenceProntoAmber
 import kotlinx.coroutines.launch
 import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 @Composable
 fun SupervisorDetalleScreen(
@@ -103,6 +109,7 @@ fun SupervisorDetalleScreen(
         listaInspectores = listaInspectores,
         onReasignar = viewModel::reasignar,
         onAnular = viewModel::anular,
+        onImportancia = viewModel::cambiarImportancia,
         mensaje = mensaje,
         onMensajeMostrado = viewModel::mensajeMostrado,
         modifier = modifier
@@ -124,6 +131,7 @@ fun SupervisorDetalleContent(
     listaInspectores: List<Usuario> = emptyList(),
     onReasignar: (Usuario) -> Unit = {},
     onAnular: () -> Unit = {},
+    onImportancia: (Importancia) -> Unit = {},
     /** Aviso o error de la última acción, se muestra en un Snackbar. */
     mensaje: String? = null,
     onMensajeMostrado: () -> Unit = {}
@@ -219,7 +227,8 @@ fun SupervisorDetalleContent(
                                     data = data,
                                     listaInspectores = listaInspectores,
                                     onReasignar = onReasignar,
-                                    onAnular = onAnular
+                                    onAnular = onAnular,
+                                    onImportancia = onImportancia
                                 )
                             }
                             Ubicacion(trabajo = data.trabajo, avisar = avisar)
@@ -262,16 +271,42 @@ private fun FranjaEstado(data: DetalleSupervisor) {
     }
 }
 
-/** Trabajo pendiente: el supervisor lo puede pasar a otro inspector o anular. */
+private val FORMATO_AUSENTE: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("dd/MM HH:mm").withZone(ZoneId.systemDefault())
+
+/** Trabajo pendiente: el supervisor le cambia la importancia, lo pasa a otro inspector o lo anula. */
 @Composable
 private fun GestionTrabajo(
     data: DetalleSupervisor,
     listaInspectores: List<Usuario>,
     onReasignar: (Usuario) -> Unit,
-    onAnular: () -> Unit
+    onAnular: () -> Unit,
+    onImportancia: (Importancia) -> Unit
 ) {
     Seccion(icono = Icons.Default.ManageAccounts, titulo = "Gestión del trabajo") {
+        val trabajo = data.trabajo
         TextoSecundario("Asignado a ${data.inspectorNombre}. Todavía no fue inspeccionado.")
+        trabajo.ordenRuta?.let { numero ->
+            TextoSecundario(
+                when (trabajo.rutaDefinidaPor) {
+                    AutorRuta.SUPERVISOR -> "Parada $numero de la ruta que armó el supervisor."
+                    else -> "Parada $numero de la ruta que armó el inspector."
+                }
+            )
+        }
+        trabajo.clienteAusenteFecha?.let { fecha ->
+            Text(
+                text = "Cliente ausente el ${FORMATO_AUSENTE.format(fecha)}: hay que volver a visitarlo.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = StatusVenceProntoAmber
+            )
+        }
+        Text(
+            text = "Importancia",
+            style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier.padding(top = 8.dp)
+        )
+        SelectorImportancia(importancia = trabajo.importancia, onImportancia = onImportancia)
         Row(
             modifier = Modifier.padding(top = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)

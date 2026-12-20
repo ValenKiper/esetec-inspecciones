@@ -1,5 +1,6 @@
 package com.example.inspectrack.domain.repository
 
+import com.example.inspectrack.domain.model.AutorRuta
 import com.example.inspectrack.domain.model.EstadoTrabajo
 import com.example.inspectrack.domain.model.Trabajo
 import kotlinx.coroutines.flow.Flow
@@ -104,5 +105,45 @@ interface TrabajoRepository {
                 fechaEntregaDibujo = fecha
             )
         )
+    }
+    /**
+     * El inspector registró el resultado: el trabajo pasa a COMPLETADO con la [fecha] de la
+     * inspección (campo fechaCompletado, que la web usa para filtrar por período). Solo cambia esos
+     * dos campos, como piden las reglas para el inspector. No espera al servidor.
+     */
+    suspend fun marcarCompletado(trabajoId: String, fecha: Instant) {
+        val trabajo = obtener(trabajoId) ?: return
+        guardar(trabajo.copy(estado = EstadoTrabajo.COMPLETADO, fechaCompletado = fecha))
+    }
+
+    /**
+     * Cambia el orden de ruta de varios trabajos a la vez (todos o ninguno). [cambios] va de id de
+     * trabajo a su número en la ruta; null lo saca de la ruta (y borra quién la armó). Solo cambia
+     * ordenRuta, rutaDefinidaPor y rutaActualizada, como piden las reglas para el inspector; si
+     * [autor] es el supervisor, además borra clienteAusenteFecha. No espera al servidor.
+     */
+    suspend fun actualizarOrdenRuta(cambios: Map<String, Int?>, autor: AutorRuta, fecha: Instant) {
+        cambios.forEach { (trabajoId, orden) ->
+            val trabajo = obtener(trabajoId) ?: return@forEach
+            guardar(
+                trabajo.copy(
+                    ordenRuta = orden,
+                    rutaDefinidaPor = if (orden == null) null else autor,
+                    rutaActualizada = fecha,
+                    // Una ruta nueva del supervisor vuelve a poner como parada a visitar los
+                    // trabajos donde el cliente había estado ausente.
+                    clienteAusenteFecha = if (autor == AutorRuta.SUPERVISOR) null else trabajo.clienteAusenteFecha
+                )
+            )
+        }
+    }
+
+    /**
+     * El inspector llegó y el cliente no estaba ([fecha]), o se deshace la marca (null). El trabajo
+     * sigue PENDIENTE. Solo cambia clienteAusenteFecha. No espera al servidor.
+     */
+    suspend fun marcarClienteAusente(trabajoId: String, fecha: Instant?) {
+        val trabajo = obtener(trabajoId) ?: return
+        guardar(trabajo.copy(clienteAusenteFecha = fecha))
     }
 }
