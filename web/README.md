@@ -18,11 +18,11 @@ React + TypeScript + Vite, Tailwind CSS, Firebase JS SDK (Auth + Firestore), Exc
 ## Configuración (una sola vez por proyecto de Firebase)
 
 1. **Registrar la app web**: Consola de Firebase → Configuración del proyecto → *Tus apps* → *Agregar app* → Web. Copiar `apiKey` y `appId`.
-2. Copiar `.env.example` como `.env.local` y completar los valores.
+2. Poner esos valores en `.env.production` (ya está cargado el de `inspectrack-513400`; no es secreto). Para desarrollo local se puede usar `.env.local` con el mismo formato que `.env.example`.
 3. **Google Maps** (opcional, sin clave la web funciona sin mapa): en Google Cloud habilitar *Maps JavaScript API*, crear una clave restringida por *sitios web* a `https://<proyecto>.web.app/*`, `https://<proyecto>.firebaseapp.com/*` y `http://localhost:5173/*`, y ponerla en `VITE_GOOGLE_MAPS_API_KEY`. Para producción conviene crear un *Map ID* y ponerlo en `VITE_GOOGLE_MAPS_MAP_ID`.
 4. En Authentication → Configuración → *Dominios autorizados*, verificar que esté el dominio donde se publica la web.
 
-Al migrar al Firebase de ESETEC, solo cambian `.env.local` y `.firebaserc` (el id del proyecto).
+Al migrar al Firebase de ESETEC, solo cambian `.env.production` y `.firebaserc` (el id del proyecto).
 
 ## Desarrollo
 
