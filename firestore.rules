@@ -50,6 +50,35 @@ service cloud.firestore {
           || request.auth.uid in datos.get('lectoresHistorial', []);
     }
 
+    // El inspector registra el resultado: el trabajo pasa a COMPLETADO con fechaCompletado (la fecha
+    // es opcional para que las versiones anteriores de la app sigan funcionando).
+    function inspectorCompleta() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado', 'fechaCompletado'])
+          && request.resource.data.estado == 'COMPLETADO'
+          && (request.resource.data.get('fechaCompletado', null) == null
+              || request.resource.data.fechaCompletado is timestamp);
+    }
+
+    // El inspector arma su ruta: solo el orden, el autor (él mismo, o nadie si lo saca de la ruta) y
+    // la fecha. No puede cambiar ni borrar una ruta que armó su supervisor.
+    function inspectorOrdenaRuta() {
+      let nuevo = request.resource.data;
+      return nuevo.diff(resource.data).affectedKeys()
+               .hasOnly(['ordenRuta', 'rutaDefinidaPor', 'rutaActualizada'])
+          && resource.data.get('rutaDefinidaPor', null) != 'SUPERVISOR'
+          && ((nuevo.get('ordenRuta', null) == null && nuevo.get('rutaDefinidaPor', null) == null)
+              || (nuevo.ordenRuta is int && nuevo.ordenRuta > 0 && nuevo.rutaDefinidaPor == 'INSPECTOR'))
+          && nuevo.rutaActualizada is timestamp;
+    }
+
+    // El inspector llegó y el cliente no estaba (o deshace la marca). Puede hacerlo también en una
+    // ruta armada por el supervisor: es lo que le permite seguir con la siguiente parada.
+    function inspectorMarcaAusente() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['clienteAusenteFecha'])
+          && (request.resource.data.get('clienteAusenteFecha', null) == null
+              || request.resource.data.clienteAusenteFecha is timestamp);
+    }
+
     // ---------- usuarios ----------
     // Cada usuario lee su propio perfil. El supervisor lee todos (para asignar trabajos y cargar la demo).
     // Nadie escribe desde la app: los perfiles se cargan desde la consola.
@@ -72,17 +101,19 @@ service cloud.firestore {
 
       // Supervisor: todo, incluida la derivación a dibujo (estado EN_DIBUJO, dibujanteId,
       // dibujanteNombre y fechaDerivacion).
-      // Inspector: al registrar un resultado la app marca el trabajo como COMPLETADO.
-      // Es lo único que puede cambiar, solo en sus trabajos y solo si estaban PENDIENTE: no puede
-      // tocar uno ya derivado a dibujo (EN_DIBUJO o DIBUJO_ENTREGADO).
+      // Inspector: solo en sus trabajos y solo si están PENDIENTE (no puede tocar uno completado ni
+      // derivado a dibujo), y solo una de estas dos cosas:
+      //   - al registrar un resultado, marcarlo COMPLETADO con la fecha (inspectorCompleta);
+      //   - armar su ruta (inspectorOrdenaRuta);
+      //   - marcar que el cliente estaba ausente, o deshacerlo (inspectorMarcaAusente).
+      // Nunca puede cambiar la importancia, la asignación ni los campos de certificación.
       // Dibujante: entrega el dibujo de un trabajo suyo que está EN_DIBUJO. Solo puede pasarlo a
       // DIBUJO_ENTREGADO y completar el link (https://), la observación y la fecha de entrega.
       allow update: if esSupervisor()
                     || (esInspector()
                         && resource.data.inspectorId == request.auth.uid
                         && resource.data.estado == 'PENDIENTE'
-                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estado'])
-                        && request.resource.data.estado == 'COMPLETADO')
+                        && (inspectorCompleta() || inspectorOrdenaRuta() || inspectorMarcaAusente()))
                     || (esDibujante()
                         && derivadoAMi(resource.data)
                         && resource.data.estado == 'EN_DIBUJO'

@@ -4,6 +4,7 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.inspectrack.domain.model.EstadoTrabajo
+import com.example.inspectrack.domain.model.Importancia
 import com.example.inspectrack.domain.model.SegenLeido
 import com.example.inspectrack.domain.model.Trabajo
 import com.example.inspectrack.domain.repository.AuthRepository
@@ -71,6 +72,10 @@ class ImportarViewModel(
 
     private val _inspectorSeleccionado = MutableStateFlow<String?>(null)
     val inspectorSeleccionado: StateFlow<String?> = _inspectorSeleccionado.asStateFlow()
+
+    /** La elige el supervisor antes de asignar; por defecto Media. */
+    private val _importancia = MutableStateFlow(Importancia.MEDIA)
+    val importancia: StateFlow<Importancia> = _importancia.asStateFlow()
 
     private val _listaInspectores = MutableStateFlow<List<Pair<String, String>>>(emptyList())
     val listaInspectores: StateFlow<List<Pair<String, String>>> = _listaInspectores.asStateFlow()
@@ -143,6 +148,10 @@ class ImportarViewModel(
                 _step.value = PasoImportacion.ERROR_ARCHIVO_INVALIDO
             }
         }
+    }
+
+    fun seleccionarImportancia(importancia: Importancia) {
+        _importancia.value = importancia
     }
 
     fun seleccionarInspector(id: String) {
@@ -219,7 +228,8 @@ class ImportarViewModel(
                     inspectorId = inspectorId,
                     // Si la dirección no se pudo ubicar, el trabajo queda sin marcador en el mapa.
                     latitud = ubicado.latitud,
-                    longitud = ubicado.longitud
+                    longitud = ubicado.longitud,
+                    importancia = _importancia.value
                 )
 
                 asignarTrabajoUseCase(trabajo, inspectorId)
@@ -238,6 +248,7 @@ class ImportarViewModel(
         _asignadoSinConexion.value = false
         _trabajoExistente.value = null
         _camposManuales.value = CamposManuales()
+        _importancia.value = Importancia.MEDIA
         _step.value = PasoImportacion.SELECCIONAR_ARCHIVO
     }
 

@@ -42,4 +42,7 @@ class FakeResultadoRepository(
 
     override suspend fun contarSinEnviar(inspectorId: String): Int =
         resultadosFlow.value.count { it.inspectorId == inspectorId && it.sync == SyncEstado.PENDIENTE }
+
+    override fun observarEntre(desde: Instant, hasta: Instant): Flow<List<Resultado>> =
+        resultadosFlow.map { lista -> lista.filter { !it.fecha.isBefore(desde) && it.fecha.isBefore(hasta) } }
 }

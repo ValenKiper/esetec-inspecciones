@@ -26,14 +26,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.example.inspectrack.domain.model.EstadoTrabajo
-import com.example.inspectrack.domain.model.inspeccionCompletada
 import com.example.inspectrack.domain.model.Resultado
 import com.example.inspectrack.domain.model.SyncEstado
 import com.example.inspectrack.domain.model.Trabajo
 import com.example.inspectrack.domain.model.Urgencia
 import com.example.inspectrack.domain.model.Veredicto
+import com.example.inspectrack.domain.model.inspeccionCompletada
 import com.example.inspectrack.domain.model.urgencia
 import com.example.inspectrack.presentation.theme.InspecTrackTheme
+import com.example.inspectrack.presentation.theme.OutlineGrey
+import com.example.inspectrack.presentation.theme.PrimaryBlue
 import com.example.inspectrack.presentation.theme.StatusEnPlazoGreen
 import com.example.inspectrack.presentation.theme.StatusVenceProntoAmber
 import com.example.inspectrack.presentation.theme.StatusVencidoRed
@@ -45,6 +47,8 @@ fun JobCard(
     modifier: Modifier = Modifier,
     resultado: Resultado? = null,
     ahora: Instant = Instant.now(),
+    /** Muestra el número de parada (solo pendientes en una ruta). */
+    mostrarRuta: Boolean = true,
     onClick: () -> Unit
 ) {
     val completado = trabajo.estado.inspeccionCompletada
@@ -90,13 +94,24 @@ fun JobCard(
                     .weight(1f)
                     .padding(12.dp)
             ) {
-                // Dirección en negrita
-                Text(
-                    text = trabajo.direccion,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
+                // Número de parada (si está en la ruta) y dirección en negrita
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val numero = trabajo.ordenRuta
+                    if (mostrarRuta && !completado && numero != null) {
+                        NumeroParada(
+                            numero = numero,
+                            tamanio = 24.dp,
+                            color = if (trabajo.clienteAusenteFecha != null) OutlineGrey else PrimaryBlue
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                    }
+                    Text(
+                        text = trabajo.direccion,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
 
                 Spacer(modifier = Modifier.height(4.dp))
 
@@ -107,6 +122,14 @@ fun JobCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
+                if (!completado && trabajo.clienteAusenteFecha != null) {
+                    Text(
+                        text = "Cliente ausente · hay que volver",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = StatusVenceProntoAmber
+                    )
+                }
+
                 Spacer(modifier = Modifier.height(8.dp))
 
                 // Pendiente: chip de vencimiento. Completado: veredicto y sincronización.
@@ -116,11 +139,14 @@ fun JobCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (!completado) {
-                        UrgencyChip(
-                            urgencia = urgenciaCalculada,
-                            vencimiento = trabajo.vencimiento,
-                            ahora = ahora
-                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            UrgencyChip(
+                                urgencia = urgenciaCalculada,
+                                vencimiento = trabajo.vencimiento,
+                                ahora = ahora
+                            )
+                            ImportanciaChip(importancia = trabajo.importancia)
+                        }
                     } else if (resultado != null) {
                         VeredictoChip(veredicto = resultado.veredicto)
                     } else {

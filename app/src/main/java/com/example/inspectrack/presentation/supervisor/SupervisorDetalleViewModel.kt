@@ -2,6 +2,7 @@ package com.example.inspectrack.presentation.supervisor
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.inspectrack.domain.model.Importancia
 import com.example.inspectrack.domain.model.Resultado
 import com.example.inspectrack.domain.model.Trabajo
 import com.example.inspectrack.domain.model.Usuario
@@ -11,6 +12,7 @@ import com.example.inspectrack.domain.repository.ResultadoRepository
 import com.example.inspectrack.domain.repository.TrabajoRepository
 import com.example.inspectrack.domain.usecase.AnularTrabajoUseCase
 import com.example.inspectrack.domain.usecase.CambiarDibujanteUseCase
+import com.example.inspectrack.domain.usecase.CambiarImportanciaUseCase
 import com.example.inspectrack.domain.usecase.CancelarDerivacionUseCase
 import com.example.inspectrack.domain.usecase.DerivarADibujoUseCase
 import com.example.inspectrack.domain.usecase.ReasignarTrabajoUseCase
@@ -69,7 +71,8 @@ class SupervisorDetalleViewModel(
     private val cambiarDibujanteUseCase: CambiarDibujanteUseCase,
     private val cancelarDerivacionUseCase: CancelarDerivacionUseCase,
     private val reasignarTrabajoUseCase: ReasignarTrabajoUseCase,
-    private val anularTrabajoUseCase: AnularTrabajoUseCase
+    private val anularTrabajoUseCase: AnularTrabajoUseCase,
+    private val cambiarImportanciaUseCase: CambiarImportanciaUseCase? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow<UiState<DetalleSupervisor>>(UiState.Loading)
@@ -207,6 +210,14 @@ class SupervisorDetalleViewModel(
             reasignarTrabajoUseCase(trabajoId, inspector)
                 .onSuccess { _mensaje.value = "Trabajo reasignado a ${inspector.nombre}." }
                 .onFailure { _mensaje.value = it.message ?: "No se pudo reasignar el trabajo." }
+        }
+    }
+
+    fun cambiarImportancia(importancia: Importancia) {
+        val cambiar = cambiarImportanciaUseCase ?: return
+        viewModelScope.launch {
+            cambiar(trabajoId, importancia)
+                .onFailure { _mensaje.value = it.message ?: "No se pudo cambiar la importancia." }
         }
     }
 

@@ -4,13 +4,17 @@ import android.util.Log
 import com.example.inspectrack.data.firestore.Firestore
 import com.example.inspectrack.data.firestore.aMapaFirestore
 import com.example.inspectrack.data.firestore.aTrabajo
+import com.example.inspectrack.data.firestore.camposCompletadoFirestore
 import com.example.inspectrack.data.firestore.camposDerivacionFirestore
 import com.example.inspectrack.data.firestore.camposEntregaFirestore
+import com.example.inspectrack.data.firestore.camposRutaFirestore
+import com.example.inspectrack.domain.model.AutorRuta
 import com.example.inspectrack.domain.model.EstadoTrabajo
 import com.example.inspectrack.domain.model.Rol
 import com.example.inspectrack.domain.model.Trabajo
 import com.example.inspectrack.domain.repository.AuthRepository
 import com.example.inspectrack.domain.repository.TrabajoRepository
+import com.google.firebase.Timestamp
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -112,6 +116,37 @@ class FirestoreTrabajoRepository(
             .update(camposEntregaFirestore(cadUrl, observacion, fecha))
             .addOnFailureListener { e ->
                 Log.e(Firestore.TAG, "El servidor rechazó la entrega del dibujo del trabajo $trabajoId", e)
+            }
+    }
+
+    override suspend fun marcarCompletado(trabajoId: String, fecha: Instant) {
+        // Solo estado y fechaCompletado: es lo único que las reglas le dejan cambiar al inspector.
+        coleccion.document(trabajoId)
+            .update(camposCompletadoFirestore(fecha))
+            .addOnFailureListener { e ->
+                Log.e(Firestore.TAG, "El servidor rechazó completar el trabajo $trabajoId", e)
+            }
+    }
+
+    override suspend fun actualizarOrdenRuta(cambios: Map<String, Int?>, autor: AutorRuta, fecha: Instant) {
+        if (cambios.isEmpty()) return
+        // Un batch: la ruta se guarda entera o no se guarda (nunca a medias). Sin await(): funciona
+        // sin conexión y se envía al volver. Firestore admite hasta 500 escrituras por batch, muy
+        // por encima de los trabajos pendientes de un inspector.
+        val batch = firestore.batch()
+        cambios.forEach { (trabajoId, orden) ->
+            batch.update(coleccion.document(trabajoId), camposRutaFirestore(orden, autor, fecha))
+        }
+        batch.commit().addOnFailureListener { e ->
+            Log.e(Firestore.TAG, "El servidor rechazó guardar la ruta (${cambios.size} trabajos)", e)
+        }
+    }
+
+    override suspend fun marcarClienteAusente(trabajoId: String, fecha: Instant?) {
+        coleccion.document(trabajoId)
+            .update(Firestore.CAMPO_CLIENTE_AUSENTE_FECHA, fecha?.let { Timestamp(it) })
+            .addOnFailureListener { e ->
+                Log.e(Firestore.TAG, "El servidor rechazó marcar cliente ausente en el trabajo $trabajoId", e)
             }
     }
 

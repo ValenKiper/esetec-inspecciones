@@ -1,6 +1,5 @@
 package com.example.inspectrack.domain.usecase
 
-import com.example.inspectrack.domain.model.EstadoTrabajo
 import com.example.inspectrack.domain.model.Foto
 import com.example.inspectrack.domain.model.Resultado
 import com.example.inspectrack.domain.model.SyncEstado
@@ -42,9 +41,9 @@ class RegistrarResultadoUseCase(
 
         resultadoRepository.registrar(resultado)
 
-        val trabajoExistente = trabajoRepository.obtener(trabajoId)
-        if (trabajoExistente != null) {
-            trabajoRepository.guardar(trabajoExistente.copy(estado = EstadoTrabajo.COMPLETADO))
+        if (trabajoRepository.obtener(trabajoId) != null) {
+            // Con la fecha de la inspección: la web filtra los realizados por fechaCompletado.
+            trabajoRepository.marcarCompletado(trabajoId, fecha)
         }
 
         return Result.success(resultado)

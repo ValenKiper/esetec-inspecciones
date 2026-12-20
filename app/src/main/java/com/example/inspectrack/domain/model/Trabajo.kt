@@ -21,6 +21,9 @@ data class Trabajo(
     val latitud: Double?,
     val longitud: Double?,
 
+    /** La elige el supervisor; los trabajos cargados antes de existir el campo son MEDIA. */
+    val importancia: Importancia = Importancia.MEDIA,
+
     // ---------- Dibujo (solo trabajos derivados por el supervisor) ----------
     val dibujanteId: String? = null,
     val dibujanteNombre: String? = null,
@@ -28,5 +31,20 @@ data class Trabajo(
     /** Link al archivo CAD que entrega el dibujante (https://...). */
     val cadUrl: String? = null,
     val observacionDibujo: String? = null,
-    val fechaEntregaDibujo: Instant? = null
+    val fechaEntregaDibujo: Instant? = null,
+
+    // ---------- Ruta (orden de visita de los trabajos PENDIENTE de un inspector) ----------
+    /** Posición 1..n en la ruta del inspector; null = el trabajo no está en la ruta. */
+    val ordenRuta: Int? = null,
+    /** Quién armó la ruta: el inspector o su supervisor (null si no hay ruta). */
+    val rutaDefinidaPor: AutorRuta? = null,
+    val rutaActualizada: Instant? = null,
+    /**
+     * Cuándo el inspector fue y el cliente no estaba. El trabajo sigue PENDIENTE (hay que volver),
+     * pero en la ruta cuenta como parada salteada y el inspector sigue con la siguiente.
+     */
+    val clienteAusenteFecha: Instant? = null,
+
+    /** Cuándo el inspector registró el resultado. Los trabajos viejos no lo tienen: usar Resultado.fecha. */
+    val fechaCompletado: Instant? = null
 )

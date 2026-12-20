@@ -4,12 +4,11 @@ import android.content.Context
 import com.example.inspectrack.BuildConfig
 import com.example.inspectrack.data.auth.PerfilGuardado
 import com.example.inspectrack.data.demo.CargadorDatosDemo
-import com.example.inspectrack.data.geo.AndroidGeocodificador
-import com.example.inspectrack.domain.geo.Geocodificador
-import com.example.inspectrack.data.repository.AndroidConectividadRepository
 import com.example.inspectrack.data.fotos.AlmacenLocalFotos
 import com.example.inspectrack.data.fotos.SubidorFotos
 import com.example.inspectrack.data.fotos.SubirFotosWorker
+import com.example.inspectrack.data.geo.AndroidGeocodificador
+import com.example.inspectrack.data.repository.AndroidConectividadRepository
 import com.example.inspectrack.data.repository.FakeAuthRepository
 import com.example.inspectrack.data.repository.FakeConectividadRepository
 import com.example.inspectrack.data.repository.FakeResultadoRepository
@@ -19,6 +18,7 @@ import com.example.inspectrack.data.repository.FirestoreResultadoRepository
 import com.example.inspectrack.data.repository.FirestoreTrabajoRepository
 import com.example.inspectrack.data.segen.DocxSegenReader
 import com.example.inspectrack.data.segen.FakeSegenReader
+import com.example.inspectrack.domain.geo.Geocodificador
 import com.example.inspectrack.domain.repository.AuthRepository
 import com.example.inspectrack.domain.repository.ConectividadRepository
 import com.example.inspectrack.domain.repository.FotoRepository
@@ -26,15 +26,19 @@ import com.example.inspectrack.domain.repository.ResultadoRepository
 import com.example.inspectrack.domain.repository.TrabajoRepository
 import com.example.inspectrack.domain.segen.SegenReader
 import com.example.inspectrack.domain.usecase.AnularTrabajoUseCase
+import com.example.inspectrack.domain.usecase.ArmarRutaUseCase
 import com.example.inspectrack.domain.usecase.AsignarTrabajoUseCase
 import com.example.inspectrack.domain.usecase.CambiarDibujanteUseCase
+import com.example.inspectrack.domain.usecase.CambiarImportanciaUseCase
 import com.example.inspectrack.domain.usecase.CancelarDerivacionUseCase
+import com.example.inspectrack.domain.usecase.ContarInspeccionesSinEnviarUseCase
 import com.example.inspectrack.domain.usecase.DerivarADibujoUseCase
 import com.example.inspectrack.domain.usecase.EntregarDibujoUseCase
-import com.example.inspectrack.domain.usecase.ObtenerTrabajosDibujanteUseCase
 import com.example.inspectrack.domain.usecase.ImportarSegenUseCase
-import com.example.inspectrack.domain.usecase.ContarInspeccionesSinEnviarUseCase
+import com.example.inspectrack.domain.usecase.MarcarClienteAusenteUseCase
+import com.example.inspectrack.domain.usecase.ObtenerRealizadosUseCase
 import com.example.inspectrack.domain.usecase.ObtenerTrabajosCompletadosUseCase
+import com.example.inspectrack.domain.usecase.ObtenerTrabajosDibujanteUseCase
 import com.example.inspectrack.domain.usecase.ObtenerTrabajosPriorizadosUseCase
 import com.example.inspectrack.domain.usecase.ReasignarTrabajoUseCase
 import com.example.inspectrack.domain.usecase.RegistrarResultadoUseCase
@@ -188,6 +192,22 @@ class AppContainer(
 
     val obtenerTrabajosDibujanteUseCase: ObtenerTrabajosDibujanteUseCase by lazy {
         ObtenerTrabajosDibujanteUseCase(trabajoRepository)
+    }
+
+    val armarRutaUseCase: ArmarRutaUseCase by lazy {
+        ArmarRutaUseCase(trabajoRepository)
+    }
+
+    val marcarClienteAusenteUseCase: MarcarClienteAusenteUseCase by lazy {
+        MarcarClienteAusenteUseCase(trabajoRepository)
+    }
+
+    val cambiarImportanciaUseCase: CambiarImportanciaUseCase by lazy {
+        CambiarImportanciaUseCase(trabajoRepository)
+    }
+
+    val obtenerRealizadosUseCase: ObtenerRealizadosUseCase by lazy {
+        ObtenerRealizadosUseCase(trabajoRepository, resultadoRepository)
     }
 
     private companion object {

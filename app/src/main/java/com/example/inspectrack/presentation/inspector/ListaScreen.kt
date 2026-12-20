@@ -1,20 +1,30 @@
 package com.example.inspectrack.presentation.inspector
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Inbox
+import androidx.compose.material.icons.filled.Route
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -24,25 +34,29 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.example.inspectrack.domain.model.EstadoTrabajo
+import com.example.inspectrack.domain.model.Importancia
 import com.example.inspectrack.domain.model.Resultado
 import com.example.inspectrack.domain.model.SyncEstado
 import com.example.inspectrack.domain.model.Trabajo
+import com.example.inspectrack.domain.model.Urgencia
 import com.example.inspectrack.domain.model.Veredicto
 import com.example.inspectrack.presentation.ErrorTipo
 import com.example.inspectrack.presentation.UiState
 import com.example.inspectrack.presentation.components.ConnectivityBanner
 import com.example.inspectrack.presentation.components.ErrorDeCargaMessage
 import com.example.inspectrack.presentation.components.InspectorBottomBar
-import com.example.inspectrack.presentation.components.SeccionInspector
 import com.example.inspectrack.presentation.components.JobCard
+import com.example.inspectrack.presentation.components.SeccionInspector
 import com.example.inspectrack.presentation.components.SkeletonCard
 import com.example.inspectrack.presentation.components.StateMessage
 import com.example.inspectrack.presentation.theme.InspecTrackTheme
@@ -55,9 +69,13 @@ fun ListaScreen(
     onTrabajoClick: (String) -> Unit,
     onPerfilClick: () -> Unit,
     onMapaClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onArmarRutaClick: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val filtroVencimiento by viewModel.filtroVencimiento.collectAsState()
+    val filtroImportancia by viewModel.filtroImportancia.collectAsState()
+    val ordenLista by viewModel.ordenRuta.collectAsState()
     val sinConexion by viewModel.sinConexion.collectAsState()
     val tabSeleccionada by viewModel.tabSeleccionada.collectAsState()
     val cantidadPendientes by viewModel.cantidadPendientes.collectAsState()
@@ -74,7 +92,14 @@ fun ListaScreen(
         onPerfilClick = onPerfilClick,
         onReintentar = viewModel::reintentar,
         onMapaClick = onMapaClick,
-        modifier = modifier
+        modifier = modifier,
+        filtroVencimiento = filtroVencimiento,
+        filtroImportancia = filtroImportancia,
+        ordenLista = ordenLista,
+        onFiltroVencimiento = viewModel::alternarFiltroVencimiento,
+        onFiltroImportancia = viewModel::alternarFiltroImportancia,
+        onQuitarFiltros = viewModel::quitarFiltros,
+        onArmarRutaClick = onArmarRutaClick
     )
 }
 
@@ -91,8 +116,16 @@ fun ListaContent(
     onPerfilClick: () -> Unit,
     onReintentar: () -> Unit,
     modifier: Modifier = Modifier,
-    onMapaClick: () -> Unit = {}
+    onMapaClick: () -> Unit = {},
+    filtroVencimiento: Set<Urgencia> = emptySet(),
+    filtroImportancia: Set<Importancia> = emptySet(),
+    ordenLista: OrdenLista = OrdenLista.VENCIMIENTO,
+    onFiltroVencimiento: (Urgencia) -> Unit = {},
+    onFiltroImportancia: (Importancia) -> Unit = {},
+    onQuitarFiltros: () -> Unit = {},
+    onArmarRutaClick: () -> Unit = {}
 ) {
+    val hayFiltros = filtroVencimiento.isNotEmpty() || filtroImportancia.isNotEmpty()
     Scaffold(
         modifier = modifier.fillMaxSize(),
         bottomBar = {
@@ -178,10 +211,57 @@ fun ListaContent(
                     Spacer(modifier = Modifier.height(2.dp))
                 }
 
-                Text(
-                    text = if (tabSeleccionada == 0) "Ordenados por vencimiento" else "Ordenados por fecha de inspección",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                if (tabSeleccionada == 0) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = when (ordenLista) {
+                                OrdenLista.RUTA_SUPERVISOR -> "Ruta armada por tu supervisor"
+                                OrdenLista.RUTA_PROPIA -> "Ordenados por tu ruta"
+                                OrdenLista.VENCIMIENTO -> "Ordenados por vencimiento"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (cantidadPendientes > 0) {
+                            FilledTonalButton(
+                                onClick = onArmarRutaClick,
+                                modifier = Modifier.defaultMinSize(minHeight = 40.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Route,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    when (ordenLista) {
+                                        OrdenLista.RUTA_SUPERVISOR -> "Ver mi ruta"
+                                        OrdenLista.RUTA_PROPIA -> "Editar mi ruta"
+                                        OrdenLista.VENCIMIENTO -> "Armar mi ruta"
+                                    }
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    Text(
+                        text = "Ordenados por fecha de inspección",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            if (tabSeleccionada == 0 && cantidadPendientes > 0) {
+                FiltrosPendientes(
+                    filtroVencimiento = filtroVencimiento,
+                    filtroImportancia = filtroImportancia,
+                    onFiltroVencimiento = onFiltroVencimiento,
+                    onFiltroImportancia = onFiltroImportancia
                 )
             }
 
@@ -203,7 +283,15 @@ fun ListaContent(
                         }
                     }
 
-                    is UiState.Empty -> {
+                    is UiState.Empty -> if (tabSeleccionada == 0 && hayFiltros && cantidadPendientes > 0) {
+                        StateMessage(
+                            icono = Icons.Default.FilterList,
+                            titulo = "Ningún trabajo con estos filtros",
+                            texto = "Tenés $cantidadPendientes pendientes, pero ninguno cumple los filtros elegidos.",
+                            botonTexto = "Quitar filtros",
+                            onClick = onQuitarFiltros
+                        )
+                    } else {
                         val (tituloVacio, textoVacio) = if (tabSeleccionada == 0) {
                             "No tenés trabajos pendientes" to
                                 "Cuando tu supervisor te asigne uno, va a aparecer acá."
@@ -246,6 +334,44 @@ fun ListaContent(
                     }
                 }
             }
+        }
+    }
+}
+
+/** Chips de filtro de la pestaña Pendientes: por vencimiento y por importancia (se combinan). */
+@Composable
+private fun FiltrosPendientes(
+    filtroVencimiento: Set<Urgencia>,
+    filtroImportancia: Set<Importancia>,
+    onFiltroVencimiento: (Urgencia) -> Unit,
+    onFiltroImportancia: (Importancia) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        listOf(
+            Urgencia.VENCIDO to "Vencidos",
+            Urgencia.VENCE_PRONTO to "Vencen en 48 h",
+            Urgencia.EN_PLAZO to "En plazo"
+        ).forEach { (urgencia, texto) ->
+            FilterChip(
+                selected = urgencia in filtroVencimiento,
+                onClick = { onFiltroVencimiento(urgencia) },
+                label = { Text(texto) }
+            )
+        }
+        VerticalDivider(modifier = Modifier.height(24.dp))
+        Importancia.entries.forEach { importancia ->
+            FilterChip(
+                selected = importancia in filtroImportancia,
+                onClick = { onFiltroImportancia(importancia) },
+                label = { Text("Importancia ${importancia.etiqueta.lowercase()}") }
+            )
         }
     }
 }
