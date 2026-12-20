@@ -13,3 +13,8 @@
 .externalNativeBuild
 .cxx
 local.properties
+
+# Firebase
+firebase-debug.log
+firestore-debug.log
+.firebase/
