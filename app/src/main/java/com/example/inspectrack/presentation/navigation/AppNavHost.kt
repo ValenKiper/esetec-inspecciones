@@ -266,7 +266,14 @@ fun AppNavHost(
             DetalleScreen(
                 viewModel = vm,
                 onBackClick = { navController.popBackStack() },
-                onRegistrarResultadoClick = { id -> navController.navigate(Rutas.registrar(id)) }
+                onRegistrarResultadoClick = { id -> navController.navigate(Rutas.registrar(id)) },
+                // Cliente ausente: la siguiente parada reemplaza a esta, así "atrás" vuelve a la lista.
+                onIrAParada = { id ->
+                    navController.navigate(Rutas.detalle(id)) {
+                        popUpTo(Rutas.DETALLE) { inclusive = true }
+                    }
+                },
+                onVolverALista = { navController.popBackStack(Rutas.LISTA, inclusive = false) }
             )
         }
 

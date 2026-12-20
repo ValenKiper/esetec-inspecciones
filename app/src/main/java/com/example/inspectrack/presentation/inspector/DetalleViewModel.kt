@@ -48,6 +48,14 @@ data class RutaDetalle(
     val clienteAusenteFecha: Instant? = null
 )
 
+/** Adónde ir después de marcar "Cliente ausente". */
+sealed interface DestinoTrasAusente {
+    /** La siguiente parada de la ruta. */
+    data class Parada(val trabajoId: String) : DestinoTrasAusente
+    /** No quedan paradas (o el trabajo no estaba en una ruta): volver a la lista. */
+    data object Lista : DestinoTrasAusente
+}
+
 data class DetalleUiData(
     val trabajo: Trabajo,
     val resultadoAnterior: Resultado? = null,
@@ -70,6 +78,13 @@ class DetalleViewModel(
     /** Error de "Cliente ausente" (se muestra una vez y se limpia). */
     private val _mensaje = MutableStateFlow<String?>(null)
     val mensaje: StateFlow<String?> = _mensaje.asStateFlow()
+
+    /** Se emite una vez después de marcar "Cliente ausente"; la pantalla navega y llama a [destinoAtendido]. */
+    private val _destino = MutableStateFlow<DestinoTrasAusente?>(null)
+    val destino: StateFlow<DestinoTrasAusente?> = _destino.asStateFlow()
+
+    /** Últimos pendientes del inspector (para calcular la siguiente parada). */
+    private var pendientes: List<Trabajo> = emptyList()
 
     /** "Cliente ausente" solo existe para el inspector (con los casos de uso que lo permiten). */
     val permiteClienteAusente: Boolean = marcarClienteAusenteUseCase != null
@@ -100,6 +115,7 @@ class DetalleViewModel(
             .flatMapLatest { inspectorId -> trabajoRepository.observarDelInspector(inspectorId) }
             .onEach { trabajos ->
                 val pendientes = trabajos.filter { it.estado == EstadoTrabajo.PENDIENTE }
+                this.pendientes = pendientes
                 val este = pendientes.find { it.id == trabajoId }
                 _ruta.value = if (este == null) {
                     RutaDetalle()
@@ -122,9 +138,29 @@ class DetalleViewModel(
     fun marcarClienteAusente(ausente: Boolean) {
         val marcar = marcarClienteAusenteUseCase ?: return
         viewModelScope.launch {
-            marcar(trabajoId, ausente)
+            val ahora = Instant.now()
+            marcar(trabajoId, ausente, ahora)
+                .onSuccess { if (ausente) _destino.value = siguienteDestino(ahora) }
                 .onFailure { _mensaje.value = it.message ?: "No se pudo marcar el cliente ausente." }
         }
+    }
+
+    /**
+     * Con la marca puesta, la siguiente parada de la ruta (la de menor número sin cliente ausente,
+     * de la ruta del supervisor o de la propia). Si no queda ninguna, la lista.
+     */
+    private fun siguienteDestino(ahora: Instant): DestinoTrasAusente {
+        val marcados = pendientes.map { if (it.id == trabajoId) it.copy(clienteAusenteFecha = ahora) else it }
+        val este = marcados.find { it.id == trabajoId }
+        if (este?.ordenRuta == null) return DestinoTrasAusente.Lista
+        val siguiente = marcados
+            .filter { it.ordenRuta != null && it.clienteAusenteFecha == null }
+            .minByOrNull { it.ordenRuta!! }
+        return siguiente?.let { DestinoTrasAusente.Parada(it.id) } ?: DestinoTrasAusente.Lista
+    }
+
+    fun destinoAtendido() {
+        _destino.value = null
     }
 
     fun mensajeMostrado() {

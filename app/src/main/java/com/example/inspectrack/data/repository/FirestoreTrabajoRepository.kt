@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Instant
 
 /**
@@ -143,11 +144,26 @@ class FirestoreTrabajoRepository(
     }
 
     override suspend fun marcarClienteAusente(trabajoId: String, fecha: Instant?) {
-        coleccion.document(trabajoId)
+        val tarea = coleccion.document(trabajoId)
             .update(Firestore.CAMPO_CLIENTE_AUSENTE_FECHA, fecha?.let { Timestamp(it) })
-            .addOnFailureListener { e ->
-                Log.e(Firestore.TAG, "El servidor rechazó marcar cliente ausente en el trabajo $trabajoId", e)
-            }
+        // Con conexión, el servidor contesta en menos de un segundo: se espera un poco para poder
+        // avisar si rechaza la marca (si no, la caché la deshace sin que el inspector se entere y
+        // la siguiente parada sigue bloqueada). Sin conexión no contesta: queda encolada y se sigue.
+        try {
+            withTimeoutOrNull(ESPERA_CONFIRMACION_MS) { tarea.await() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: FirebaseFirestoreException) {
+            Log.e(Firestore.TAG, "El servidor rechazó marcar cliente ausente en el trabajo $trabajoId", e)
+            throw IllegalStateException(
+                if (e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                    "El servidor no aceptó la marca de cliente ausente. Avisale a tu supervisor."
+                } else {
+                    "No se pudo marcar el cliente ausente. Intentá de nuevo."
+                },
+                e
+            )
+        }
     }
 
     override suspend fun obtener(id: String): Trabajo? = try {
@@ -257,6 +273,10 @@ class FirestoreTrabajoRepository(
             }
         }
         awaitClose { registro.remove() }
+    }
+
+    private companion object {
+        const val ESPERA_CONFIRMACION_MS = 4_000L
     }
 
     private fun mensajeErrorLectura(error: FirebaseFirestoreException): String = when (error.code) {

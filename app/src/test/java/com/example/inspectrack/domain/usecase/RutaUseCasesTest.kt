@@ -174,6 +174,18 @@ class RutaUseCasesTest {
     }
 
     @Test
+    fun marcarClienteAusente_servidorRechaza_devuelveElError() = runTest {
+        val repo = object : com.example.inspectrack.domain.repository.TrabajoRepository by TrabajosEnMemoria(pendiente("a")) {
+            override suspend fun marcarClienteAusente(trabajoId: String, fecha: Instant?) {
+                throw IllegalStateException("El servidor no aceptó la marca")
+            }
+        }
+        val r = MarcarClienteAusenteUseCase(repo)("a")
+        assertTrue(r.isFailure)
+        assertEquals("El servidor no aceptó la marca", r.exceptionOrNull()?.message)
+    }
+
+    @Test
     fun marcarClienteAusente_completado_falla() = runTest {
         val repo = TrabajosEnMemoria(trabajoDeDibujo("x", EstadoTrabajo.COMPLETADO))
         assertTrue(MarcarClienteAusenteUseCase(repo)("x").isFailure)

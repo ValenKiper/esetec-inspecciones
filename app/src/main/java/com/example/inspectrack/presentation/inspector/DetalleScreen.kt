@@ -82,9 +82,27 @@ fun DetalleScreen(
     viewModel: DetalleViewModel,
     onBackClick: () -> Unit,
     onRegistrarResultadoClick: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Después de "Cliente ausente": abre la siguiente parada (reemplazando esta pantalla). */
+    onIrAParada: (String) -> Unit = {},
+    /** Después de "Cliente ausente" sin más paradas: vuelve a la lista. */
+    onVolverALista: () -> Unit = onBackClick
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val destino by viewModel.destino.collectAsState()
+    LaunchedEffect(destino) {
+        when (val d = destino) {
+            null -> Unit
+            is DestinoTrasAusente.Parada -> {
+                viewModel.destinoAtendido()
+                onIrAParada(d.trabajoId)
+            }
+            DestinoTrasAusente.Lista -> {
+                viewModel.destinoAtendido()
+                onVolverALista()
+            }
+        }
+    }
     val sinConexion by viewModel.sinConexion.collectAsState()
     val ruta by viewModel.ruta.collectAsState()
     val mensaje by viewModel.mensaje.collectAsState()

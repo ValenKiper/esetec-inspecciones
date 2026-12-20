@@ -21,7 +21,13 @@ class MarcarClienteAusenteUseCase(
         if (trabajo.estado != EstadoTrabajo.PENDIENTE) {
             return Result.failure(IllegalStateException("Este trabajo ya no está pendiente."))
         }
-        trabajoRepository.marcarClienteAusente(trabajoId, if (ausente) ahora else null)
-        return Result.success(Unit)
+        return try {
+            trabajoRepository.marcarClienteAusente(trabajoId, if (ausente) ahora else null)
+            Result.success(Unit)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(IllegalStateException(e.message ?: "No se pudo marcar el cliente ausente.", e))
+        }
     }
 }
